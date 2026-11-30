@@ -405,7 +405,7 @@ class DemoSource:
         for i in range(n_cars):
             gt3 = i < n_cars * 0.6
             ir = int(max(600, rnd.gauss(2400 if gt3 else 1700, 700)))
-            name = "Ty (demo)" if i == 7 else _NAMES[i % len(_NAMES)]
+            name = "You (demo)" if i == 7 else _NAMES[i % len(_NAMES)]
             self.cars.append(dict(
                 idx=i, name=name, ir=ir, lic=f"{rnd.choice(lics)} {rnd.uniform(1.5, 4.99):.2f}",
                 cls=(1 if gt3 else 2), lap_t=(rnd.uniform(98.5, 101.5) if gt3 else rnd.uniform(106, 110)),

@@ -1,116 +1,70 @@
-# iRacing Overlay – Relative, Standings i prognoza iRatingu
+# iRacing Overlay
 
-Lekki overlay w stylu RaceLab: przezroczyste okna zawsze na wierzchu, które czytają telemetrię iRacinga na żywo.
+RaceLab-style overlays for iRacing: Standings, Relative, Inputs, Radar and Clock, with live iRating gain/loss prediction, a race history and OBS support.
 
-## Co pokazuje
+## Overlays
 
-**Relative** – 3 auta przed tobą i 3 za tobą (liczbę zmienisz w panelu):
-- pozycja w klasie z paskiem koloru klasy, numer auta, kierowca
-- licencja (kolorowy badge, np. `A 3.4`), iRating (`2.4k`)
-- **ΔiR** – ile iRatingu zyska/straci ten kierowca, jeśli wyścig skończy się teraz
-- luka w sekundach (`-` przed tobą, `+` za tobą)
-- kolory: **czerwonawy** = auto okrążenie przed tobą (przepuść), **niebieski** = auto, które dublujesz, `PIT` = w alei serwisowej
-- stopka: SOF, okrążenia/czas do końca, temperatura toru, twoja prognoza iR
+**Standings** – leaderboard grouped by class: position, positions gained/lost, car number, driver, license (`2.6 | B`), iRating, predicted iRating change (±iR), last and best lap (fastest in class in purple), gap to the class leader. Long fields show the top of the class plus a window around you. Cars in the pits/garage keep their lap times (`PIT` / `GAR`).
 
-**Standings** – tabela z podziałem na klasy (twoja klasa pierwsza):
-- pozycja, ▲/▼ zyskane/stracone pozycje od startu, nr, kierowca, licencja, iR, **ΔiR**
-- ostatnie i najlepsze okrążenie (najszybsze w klasie na fioletowo), strata do lidera (`+1L` = okrążenie)
-- nagłówek klasy z SOF i liczbą aut
-- przy długiej stawce: czołówka + okno wokół ciebie (jak w RaceLab)
-- stopka: `PROGNOZA iR 2150 → 2187`
+**Relative** – cars ahead of and behind you on track with gaps in seconds, license, iRating and ±iR. Cars a lap ahead are red, lapped cars are blue.
 
-**Inputs** – gaz (zielony), hamulec (czerwony), sprzęgło (niebieskie): wykres z ostatnich ~5 s, słupki w %,
-kierownica obracająca się z kątem skrętu w stopniach (L/P), bieg i prędkość.
+Both have a session bar: **time left**, **lap X / Y**, **laps left** (estimated from the leader's pace in timed races), SOF / track temp / iR prediction and a progress line.
 
-**Radar** – twoje auto na środku; auta z przodu/tyłu w odległości do 16 m, auta obok (wg spottera iRacinga)
-na lewym/prawym pasie. Auto bliżej niż 8 m albo obok ciebie świeci na **żółto**, a przy boku pojawia się żółty pasek.
-Domyślnie radar pokazuje się tylko, gdy ktoś jest blisko.
+**Inputs** – throttle, brake and clutch trace (~5 s), bars in %, steering wheel rotating with your input and its angle in degrees, gear and speed. Up to 60 fps.
 
-**Zegar** – aktualna godzina, dzień i czas do końca sesji.
+**Radar** – your car in the middle, cars ahead/behind within 16 m and cars alongside (from the iRacing spotter). A car closer than 8 m or alongside lights up **yellow**. Transparent background, shows only when someone is close (optional). Up to 60 fps.
 
-**Ostatnie wyścigi i licencje** – zakładka w panelu. Wyścig zapisuje się sam (do `history.json`), gdy dojedziesz
-do mety z włączoną aplikacją: tor, auto, SOF, miejsce, twój najlepszy czas i najlepszy w sesji, incydenty, zmiana iR.
-Pasek licencji uzupełnia się po wejściu do sesji danej kategorii (iRacing podaje w sesji tylko bieżącą licencję).
+**Clock** – current time, date and session time remaining.
 
-Overlaye są rysowane z wygładzaniem (Pillow) i wyświetlane z przezroczystością per piksel, Inputs i Radar do 60 kl./s.
+Relative and Radar are hidden in qualifying by default (switch in Settings).
 
-## Plik .exe bez instalowania Pythona (GitHub buduje go za ciebie)
+## Getting the .exe
 
-1. Załóż darmowe konto na github.com i utwórz nowe repozytorium (**New repository**, np. `iracing-overlay`).
-2. Kliknij **„uploading an existing file”** i przeciągnij **zawartość** tego folderu (razem z folderem `.github`).
-   Jeśli przeglądarka pominie ukryty folder `.github`: w repo kliknij **Add file → Create new file**, wpisz nazwę
-   `.github/workflows/build.yml` i wklej zawartość tego pliku.
-3. Wejdź w zakładkę **Actions**. Budowanie rusza samo (albo kliknij **Build EXE → Run workflow**) i trwa ok. 2 minut.
-4. Otwórz zakończone zadanie i na dole, w sekcji **Artifacts**, pobierz **iRacingOverlay** (zip z `iRacingOverlay.exe`).
+Every push builds `iRacingOverlay.exe` with GitHub Actions (**Actions → Build EXE → Artifacts**). No Python needed.
+If Windows SmartScreen warns about an unknown publisher: **More info → Run anyway**.
 
-Plik .exe zapisuje `config.json` obok siebie, więc trzymaj go w osobnym folderze.
-Windows SmartScreen może ostrzec o nieznanym wydawcy: kliknij **Więcej informacji → Uruchom mimo to**.
-Tryb demo włączasz w panelu checkboxem.
+Have Python? `build_exe.bat` builds the same file into `dist\`.
 
-Masz Pythona? `build_exe.bat` zbuduje ten sam plik lokalnie w `dist\`.
+## Important: iRacing display mode
 
-## Uruchamianie ze źródeł (Python)
+Overlays are not visible in **exclusive fullscreen**. Run iRacing in **borderless windowed** mode.
 
-1. Zainstaluj Pythona 3.10+ z python.org (zaznacz **„Add Python to PATH”**; tkinter jest w zestawie).
-2. Rozpakuj folder gdziekolwiek.
-3. Kliknij **`start.bat`** – zainstaluje `pyirsdk` i uruchomi aplikację.
-   Albo ręcznie: `pip install -r requirements.txt` i `python main.py`.
+## Using it
 
-**`demo.bat`** uruchamia symulowany wyścig multiclass – ustaw sobie okna bez odpalania iRacinga.
+1. Click **▶ Start Layouts** in the bottom bar.
+2. Click **🔓 Edit** (or press **Ctrl+Shift+L** in game). Drag overlays with the mouse, resize them with the corner handle or mouse wheel. They snap to screen edges and to each other.
+3. Click **🔒 Lock** (or press Ctrl+Shift+L again) – clicks go through to the game.
 
-## Ważne: tryb ekranu w iRacingu
+**Ctrl+Shift+H** hides/shows all overlays. **Reset positions** brings back the defaults.
 
-Overlaye nie są widoczne w trybie **pełnoekranowym (exclusive fullscreen)**.
-W iRacingu ustaw **Windowed / Borderless** (w grze: Options → Graphics, albo `app.ini` → `[Graphics] fullScreen=0`, `borderless=1`).
+Settings, overlay positions and race history are stored in `%APPDATA%\iRacingOverlay` – shared by every version of the .exe. Errors are logged to `iRacingOverlay.log` in the same folder.
 
-## OBS (stream / nagrywanie)
+## OBS (streaming / recording)
 
-W panelu: zakładka **OBS / Stream**. W OBS dodaj **Źródło → + → Przeglądarka** i wklej adres:
-- `http://localhost:8186/stream` – wszystkie overlaye w jednym źródle, w tych miejscach co na ekranie
-  (ustaw szerokość/wysokość źródła na rozdzielczość ekranu),
-- `http://localhost:8186/overlay/standings` (oraz `relative`, `inputs`, `radar`, `clock`) – pojedynczy overlay.
+Open the **OBS / Stream** tab. In OBS add **Sources → + → Browser** and paste:
+- `http://localhost:8186/stream` – all overlays in one source, positioned as on your screen (set the source size to your screen resolution),
+- `http://localhost:8186/overlay/standings` (also `relative`, `inputs`, `radar`, `clock`) – a single overlay.
 
-Tło jest przezroczyste. Overlaye trafiają do OBS także po „Ukryj”, więc możesz streamować z czystym ekranem.
-Opcja „Dostęp z sieci lokalnej” pozwala użyć adresu z drugiego komputera (zamiast `localhost` wpisz IP tego PC).
+The background is transparent. Overlays are sent to OBS even when hidden on your screen. Enable **Allow LAN access** to use the URL from a second PC (replace `localhost` with this PC's IP).
 
-## Start Layouts
+## Recent races and licenses
 
-Jak w RaceLab: po uruchomieniu aplikacji kliknij **▶ Start Layouts** na dolnym pasku panelu, a overlaye pojawią się nad iRacingiem.
-**■ Stop Layouts** je wyłącza. Kłódki 🔒 / 🔓 obok blokują i odblokowują przesuwanie.
+A race is saved automatically when you take the checkered flag with the app running: track, car, series, SOF, finishing position, your best lap vs. session best, incidents and iRating change (predicted at the finish).
+The license bar fills in when you join a session in each category (iRacing only exposes the current category's license in a session).
 
-Jeśli overlay pokaże komunikat „Błąd: …” albo coś się nie wyświetla, szczegóły są w pliku `iRacingOverlay.log` obok .exe.
+## How the iRating prediction works
 
-## Ustawianie pozycji i rozmiaru (jak w RaceLab / iOverlay)
+iRacing does not publish its formula. The app uses the community formula (the same one RaceLab and others use): win probabilities for every pair of drivers in the class based on `1600 / ln 2`, summed into an expected score, then `(drivers beaten − expected − fudge) × 200 / starters`. Calculated per class from live positions; usually within a few points of the real result. Races only.
 
-1. Naciśnij **Ctrl+Shift+L** (działa także w grze) albo kliknij w panelu **„Ustaw pozycje i rozmiar overlayów”**.
-2. Overlaye dostają niebieską ramkę. Bez iRacinga pokazują dane demo, żeby było widać ich pełny rozmiar.
-3. **Przeciągnij** overlay myszką. Przyciąga się do krawędzi ekranu i do innych overlayów.
-4. **Rozmiar:** przeciągnij niebieski róg w prawym dolnym rogu albo użyj **kółka myszy** nad overlayem (albo suwaka w panelu).
-5. Naciśnij ponownie **Ctrl+Shift+L**, żeby zablokować. Kliknięcia znowu przechodzą do gry.
+## Files
 
-**Ctrl+Shift+H** ukrywa i pokazuje wszystkie overlaye. **Resetuj pozycje** przywraca domyślne miejsca, gdy overlay zgubi się poza ekranem.
-Pozycje i rozmiary zapisują się od razu do `config.json`.
-
-## Panel sterowania
-
-- włącz/wyłącz Relative i Standings, „tylko moja klasa”
-- rozmiar każdego overlaya osobno, przezroczystość, liczba wierszy
-
-Ustawienia, pozycje overlayów i historia wyścigów są w `%APPDATA%\iRacingOverlay` – wspólne dla każdej wersji .exe.
-
-## Jak liczony jest iRating
-
-iRacing nie publikuje oficjalnego wzoru. Aplikacja używa wzoru społeczności (tego samego co RaceLab i inne overlaye):
-dla każdej pary kierowców w klasie liczone jest prawdopodobieństwo wygranej z rozkładu opartego na `1600/ln 2`,
-suma daje „oczekiwany wynik”, a zmiana to `(liczba pokonanych − oczekiwane − poprawka) × 200 / liczba startujących`.
-Liczone osobno dla każdej klasy, na podstawie bieżących pozycji. Wynik zwykle mieści się w kilku punktach od rzeczywistego;
-prognoza ma sens tylko w wyścigu (w treningu i kwalifikacjach kolumna jest pusta).
-
-## Pliki
-
-| plik | co robi |
+| file | what it does |
 |---|---|
-| `main.py` | panel sterowania, pętla odświeżania, config |
-| `telemetry.py` | odczyt z iRacinga (pyirsdk), tryb demo, obliczenia relative |
-| `overlays.py` | rysowanie okien Relative i Standings |
-| `irating.py` | prognoza iRatingu i SOF |
+| `main.py` | control panel, main loop, settings |
+| `overlays.py` | overlay window base, Standings and Relative |
+| `widgets.py` | Inputs, Radar, Clock |
+| `render.py` | anti-aliased drawing (Pillow) and per-pixel transparent windows |
+| `telemetry.py` | iRacing telemetry (pyirsdk) and demo mode |
+| `irating.py` | iRating prediction and SOF |
+| `history.py` | race history and licenses |
+| `obs.py` | local server for OBS browser sources |

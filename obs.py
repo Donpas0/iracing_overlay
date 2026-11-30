@@ -152,7 +152,7 @@ class ObsServer:
         return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>iRacing Overlay - OBS</title>"
                 f"<style>body{{font-family:Segoe UI,sans-serif;background:#111;color:#eee;padding:24px}}"
                 f"a{{color:#ff4b45}}code{{color:#aaa}}</style></head><body><h2>iRacing Overlay - OBS</h2>"
-                f"<p>Wszystkie overlaye w jednym źródle ({sw}×{sh}): <a href='/stream'>/stream</a></p>"
+                f"<p>All overlays in one source ({sw}×{sh}): <a href='/stream'>/stream</a></p>"
                 f"<ul>{rows}</ul></body></html>")
 
     # ----------------------------------------------------------------- handler

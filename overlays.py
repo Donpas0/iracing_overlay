@@ -118,11 +118,11 @@ def session_progress(snap: Snapshot) -> dict:
     else:
         lap_txt = str(lap_now) if lap_now else "—"
     if left == 0 or snap.session_state >= 5:
-        left_txt, final = "META", True
+        left_txt, final = "FINISH", True
     elif left == 1:
-        left_txt, final = ("~1 okr." if approx else "OSTATNIE"), True
+        left_txt, final = ("~1 lap" if approx else "FINAL LAP"), True
     elif left > 1:
-        left_txt = f"{'~' if approx else ''}{left} okr."
+        left_txt = f"{'~' if approx else ''}{left} laps"
     else:
         left_txt = "—"
     progress = None
@@ -234,7 +234,7 @@ class OverlayWindow:
         self.running = False
         self.scale_var = None  # podpinane przez panel
         self.apply_style()
-        self.draw_waiting(420, "Uruchamianie…")
+        self.draw_waiting(420, "Starting…")
         self.set_visible(self.ocfg["visible"])
 
     @property
@@ -451,7 +451,7 @@ class OverlayWindow:
         self.rect(0, h - 1, width, h, "#26272d")
         self.text(int(14 * self.s), h / 2, left, self.f_mono, FG)
         if self.edit:
-            right = f"✥ przeciągnij   ⤡ róg / kółko = rozmiar   {int(self.ocfg['scale'] * 100)}%"
+            right = f"✥ drag   ⤡ corner / wheel = size   {int(self.ocfg['scale'] * 100)}%"
             self.text(width - int(8 * self.s), h / 2, right, self.f_small, EDIT, "e")
         elif right:
             self.text(width - int(8 * self.s), h / 2, right, self.f_small, FG_DIM, "e")
@@ -461,9 +461,9 @@ class OverlayWindow:
         """Pasek pod tabelą: czas do końca, okrążenie X / Y, okrążeń do końca + dodatki (SOF, tor, iR)."""
         s = self.s
         info = session_progress(snap)
-        cells = [("POZOSTAŁO", info["time"], FG),
-                 ("OKRĄŻENIE", info["lap"], FG),
-                 ("DO KOŃCA", info["left"], YELLOW if info["final"] else FG)]
+        cells = [("TIME LEFT", info["time"], FG),
+                 ("LAP", info["lap"], FG),
+                 ("LAPS LEFT", info["left"], YELLOW if info["final"] else FG)]
         cells += list(extra)
         h = int(self.row_h * 1.55)
         self.rect(0, y, width, y + h, BG_HEADER)
@@ -528,7 +528,7 @@ class OverlayWindow:
                 self._last_err = None
             except Exception as e:
                 log_error(f"rysowanie {self.key}", e)
-                self._last_err = f"Błąd: {type(e).__name__}: {e}"[:70]
+                self._last_err = f"Error: {type(e).__name__}: {e}"[:70]
                 try:
                     self.draw_waiting(max(self.w, 420), self._last_err)
                 except Exception:
@@ -543,7 +543,7 @@ class OverlayWindow:
 class RelativeOverlay(OverlayWindow):
     key = "relative"
     title = "RELATIVE"
-    desc = "Auta przed i za tobą, luki, licencja, iR i jego zmiana"
+    desc = "Cars ahead and behind you with gaps, license, iRating and iR change"
     hz = 10
 
     def default_position(self, sw, sh):
@@ -558,11 +558,11 @@ class RelativeOverlay(OverlayWindow):
         width = int(c_pos + c_num + c_name + c_lic + c_ir + c_dir + c_gap + 10 * s)
 
         if not snap.connected or not snap.player:
-            self.draw_waiting(width, "Czekam na iRacing…")
+            self.draw_waiting(width, "Waiting for iRacing…")
             return
         if self.cfg.get("hide_in_quali", True) and is_quali(snap.session_type):
             if self.edit:
-                self.draw_waiting(width, "Ukryty w kwalifikacjach (zmienisz w Ustawieniach)")
+                self.draw_waiting(width, "Hidden in qualifying (change in Settings)")
             else:
                 self.canvas.delete("all")
                 self.finish(width, 10, border=False)  # pusta, przezroczysta klatka
@@ -622,7 +622,7 @@ class RelativeOverlay(OverlayWindow):
 class StandingsOverlay(OverlayWindow):
     key = "standings"
     title = "STANDINGS"
-    desc = "Tabela wyników z klasami, czasami i prognozą iRatingu"
+    desc = "Leaderboard by class with lap times and iRating prediction"
     hz = 4
     default_pos = (40, 40)
 
@@ -646,7 +646,7 @@ class StandingsOverlay(OverlayWindow):
         width = int(c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last + c_best + c_gap + 8 * s)
 
         if not snap.connected or not snap.cars:
-            self.draw_waiting(width, "Czekam na iRacing…")
+            self.draw_waiting(width, "Waiting for iRacing…")
             return
 
         self.canvas.delete("all")
@@ -672,21 +672,21 @@ class StandingsOverlay(OverlayWindow):
             ch = int(rh * 0.8)
             self.rect(0, y, width, y + ch, "#202227")
             self.rect(0, y, 4 * s, y + ch, first.class_color)
-            self.text(10 * s, y + ch / 2, first.class_name or f"Klasa {cid}", self.f_small, first.class_color)
-            info = f"SOF {snap.class_sof.get(cid, 0)}   ·   {len(cars)} aut"
+            self.text(10 * s, y + ch / 2, first.class_name or f"Class {cid}", self.f_small, first.class_color)
+            info = f"SOF {snap.class_sof.get(cid, 0)}   ·   {len(cars)} cars"
             self.text(width - 8 * s, y + ch / 2, info, self.f_small, FG_DIM, "e")
             y += ch
 
             # nagłówki kolumn
             hh = int(rh * 0.62)
             self.rect(0, y, width, y + hh, BG_HEADER)
-            cols = [(c_pos / 2, "P", "center"), (c_pos + c_gain + c_num + 4 * s, "KIEROWCA", "w"),
+            cols = [(c_pos / 2, "P", "center"), (c_pos + c_gain + c_num + 4 * s, "DRIVER", "w"),
                     (c_pos + c_gain + c_num + c_name + c_lic / 2, "LIC", "center"),
                     (c_pos + c_gain + c_num + c_name + c_lic + c_ir / 2, "iR", "center"),
                     (c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir / 2, "±iR", "center"),
-                    (c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last - 4 * s, "OSTATNIE", "e"),
-                    (c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last + c_best - 4 * s, "NAJLEPSZE", "e"),
-                    (width - 8 * s, "STRATA", "e")]
+                    (c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last - 4 * s, "LAST", "e"),
+                    (c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last + c_best - 4 * s, "BEST", "e"),
+                    (width - 8 * s, "GAP", "e")]
             for cx, label, anc in cols:
                 self.text(cx, y + hh / 2, label, self.f_tiny, FG_DIM, anc)
             y += hh
@@ -737,7 +737,7 @@ class StandingsOverlay(OverlayWindow):
                 self.text(x + c_best - 4 * s, ym, fmt_lap(c.best), self.f_mono, bcol, "e")
                 x += c_best
                 if c.class_pos == 1:
-                    gtxt = "Lider" if snap.is_race else ""
+                    gtxt = "Leader" if snap.is_race else ""
                 elif c.gap_laps > 0:
                     gtxt = f"+{c.gap_laps}L"
                 else:
@@ -748,9 +748,9 @@ class StandingsOverlay(OverlayWindow):
         me = snap.player
         extra = []
         if snap.track_temp is not None:
-            extra.append(("TOR", f"{snap.track_temp:.0f}°C", FG))
+            extra.append(("TRACK", f"{snap.track_temp:.0f}°C", FG))
         if me and me.ir_delta is not None:
             d = int(round(me.ir_delta))
-            extra.append(("PROGNOZA iR", f"{me.irating} → {me.irating + d}", GREEN if d > 0 else (RED if d < 0 else FG)))
+            extra.append(("iR PREDICTION", f"{me.irating} → {me.irating + d}", GREEN if d > 0 else (RED if d < 0 else FG)))
         y = self.session_bar(y, width, snap, extra)
         self.finish(width, y)

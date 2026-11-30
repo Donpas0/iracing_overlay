@@ -22,7 +22,7 @@ GRID = "#23252b"
 class InputsOverlay(OverlayWindow):
     key = "inputs"
     title = "INPUTS"
-    desc = "Gaz, hamulec, sprzęgło, wykres i kierownica ze stopniami skrętu"
+    desc = "Throttle, brake, clutch, input trace and steering wheel with angle"
     hz = 60
     fast = True
     HISTORY = 300  # ~5 s przy 60 Hz
@@ -47,7 +47,7 @@ class InputsOverlay(OverlayWindow):
         wheel_d = 70 * s
         width = int(14 * s + gw + 14 * s + 3 * bar_w + 2 * bar_gap + 16 * s + wheel_d + 16 * s + 70 * s + 10 * s)
         if not f.connected:
-            self.draw_waiting(width, "Czekam na iRacing…")
+            self.draw_waiting(width, "Waiting for iRacing…")
             return
         self.hist.append((f.throttle, f.brake, f.clutch))
 
@@ -119,7 +119,7 @@ class InputsOverlay(OverlayWindow):
 class RadarOverlay(OverlayWindow):
     key = "radar"
     title = "RADAR"
-    desc = "Auta blisko ciebie (z tyłu, z boku, z przodu) podświetlone na żółto"
+    desc = "Cars close to you (behind, alongside, ahead) highlighted in yellow"
     hz = 60
     fast = True
     radius = 0
@@ -138,7 +138,7 @@ class RadarOverlay(OverlayWindow):
         auto_hide = self.cfg.get("radar_auto_hide", True)
         if not f.connected:
             if self.edit:
-                self.draw_waiting(W, "Czekam na iRacing…")
+                self.draw_waiting(W, "Waiting for iRacing…")
             else:
                 cv.delete("all")
                 self.finish(W, H, border=False)
@@ -148,7 +148,7 @@ class RadarOverlay(OverlayWindow):
             cv.delete("all")
             if self.edit:
                 cv.create_round_rect(0, 0, W, H, 10 * s, fill="#00000070")
-                self.text(W / 2, H / 2, "Ukryty w kwalifikacjach", self.f_tiny, EDIT, "center")
+                self.text(W / 2, H / 2, "Hidden in qualifying", self.f_tiny, EDIT, "center")
             self.finish(W, H, border=self.edit)
             return
 
@@ -230,13 +230,13 @@ class RadarOverlay(OverlayWindow):
 
 # -------------------------------------------------------------------------- ZEGAR
 
-DNI = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
+DNI = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
 
 
 class ClockOverlay(OverlayWindow):
     key = "clock"
-    title = "ZEGAR"
-    desc = "Aktualna godzina i czas do końca sesji"
+    title = "CLOCK"
+    desc = "Current time and session time remaining"
     hz = 2
 
     def default_position(self, sw, sh):
@@ -252,9 +252,9 @@ class ClockOverlay(OverlayWindow):
         self.rect(0, 0, W, H, BG)
         self.rect(0, 0, 4 * s, H, EDIT if self.edit else ACCENT)
         self.text(W / 2 + 2 * s, H * 0.40, now.strftime("%H:%M:%S"), self.f_big, FG, "center")
-        info = f"{DNI[now.weekday()]} {now:%d.%m}"
+        info = f"{DNI[now.weekday()]} {now:%d %b}"
         if snap.connected and snap.time_left is not None and 0 <= snap.time_left < 86400:
-            info += f"   ·   sesja {fmt_session_time(snap.time_left)}"
+            info += f"   ·   session {fmt_session_time(snap.time_left)}"
         self.rect(4 * s, H - 22 * s, W, H, BG_HEADER)
         self.text(W / 2 + 2 * s, H - 11 * s, info, self.f_tiny, FG_DIM, "center")
         self.finish(W, H)

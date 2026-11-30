@@ -1,9 +1,9 @@
 """
-iRacing Overlay - Standings, Relative, Inputs, Radar, Zegar + prognoza iRatingu.
+iRacing Overlay - Standings, Relative, Inputs, Radar, Clock + iRating prediction.
 
-Skróty (działają też, gdy gra jest aktywna):
-  Ctrl+Shift+L  - tryb edycji: przesuwanie / zmiana rozmiaru overlayów
-  Ctrl+Shift+H  - ukryj / pokaż wszystkie overlaye
+Hotkeys (work while the sim is focused):
+  Ctrl+Shift+L  - edit mode: move / resize overlays
+  Ctrl+Shift+H  - hide / show all overlays
 
 Uruchom:  python main.py   (albo iRacingOverlay.exe)
           python main.py --demo
@@ -247,7 +247,7 @@ class App:
             self.iracing_error = None
         except ImportError:
             self.source = None
-            self.iracing_error = "Brak pyirsdk - uruchom: pip install pyirsdk"
+            self.iracing_error = "pyirsdk missing - run: pip install pyirsdk"
 
     # ======================================================================= PANEL
     def F(self, size, bold=False):
@@ -265,14 +265,14 @@ class App:
         self.count_lbl.pack(side="left", padx=(18, 12))
         seg = tk.Frame(bar, bg=P_LINE)
         seg.pack(side="left", pady=12)
-        self.lock_btn = tk.Label(seg, text="🔒  Zablokuj", font=self.F(9, True), padx=12, pady=6, cursor="hand2")
-        self.unlock_btn = tk.Label(seg, text="🔓  Edytuj", font=self.F(9, True), padx=12, pady=6, cursor="hand2")
+        self.lock_btn = tk.Label(seg, text="🔒  Lock", font=self.F(9, True), padx=12, pady=6, cursor="hand2")
+        self.unlock_btn = tk.Label(seg, text="🔓  Edit", font=self.F(9, True), padx=12, pady=6, cursor="hand2")
         self.lock_btn.pack(side="left", padx=1, pady=1)
         self.unlock_btn.pack(side="left", padx=(0, 1), pady=1)
         self.lock_btn.bind("<Button-1>", lambda _e: self.set_edit(False))
         self.unlock_btn.bind("<Button-1>", lambda _e: self.set_edit(True))
-        self.hide_btn = self._bar_btn(bar, "👁  Ukryj", lambda: self.set_hidden(not self.hidden))
-        self._bar_btn(bar, "↺  Reset pozycji", self.reset_positions)
+        self.hide_btn = self._bar_btn(bar, "👁  Hide", lambda: self.set_hidden(not self.hidden))
+        self._bar_btn(bar, "↺  Reset positions", self.reset_positions)
         self.start_btn = tk.Label(bar, font=self.F(10, True), padx=18, pady=7, cursor="hand2")
         self.start_btn.pack(side="right", padx=18, pady=11)
         self.start_btn.bind("<Button-1>", lambda _e: self.set_running(not self.running))
@@ -294,11 +294,11 @@ class App:
         self._build_hero(content)
         holder = tk.Frame(content, bg=P_BG)
         holder.pack(fill="both", expand=True, padx=22, pady=(4, 10))
-        for key, label, icon, builder in (("overlays", "Overlaye", "◧", self._page_overlays),
-                                          ("races", "Ostatnie wyścigi", "⚑", self._page_races),
+        for key, label, icon, builder in (("overlays", "Overlays", "◧", self._page_overlays),
+                                          ("races", "Recent races", "⚑", self._page_races),
                                           ("obs", "OBS / Stream", "⦿", self._page_obs),
-                                          ("settings", "Ustawienia", "⚙", self._page_settings),
-                                          ("help", "Skróty i pomoc", "⌨", self._page_help)):
+                                          ("settings", "Settings", "⚙", self._page_settings),
+                                          ("help", "Hotkeys & help", "⌨", self._page_help)):
             page = tk.Frame(holder, bg=P_BG)
             builder(page)
             self.pages[key] = page
@@ -345,21 +345,21 @@ class App:
             fill="x", pady=(0, 8))
         c = self._card(page)
         c.pack(fill="x")
-        self._switch_row(c, "Serwer dla OBS włączony", "obs_enabled", self._obs_restart)
-        self._switch_row(c, "Dostęp z sieci lokalnej (stream z drugiego komputera)", "obs_lan", self._obs_restart)
+        self._switch_row(c, "OBS server enabled", "obs_enabled", self._obs_restart)
+        self._switch_row(c, "Allow LAN access (streaming from a second PC)", "obs_lan", self._obs_restart)
         self.obs_status = tk.Label(c, font=self.F(9, True), bg=P_CARD, anchor="w")
         self.obs_status.pack(fill="x", padx=14, pady=(2, 10))
 
-        tk.Label(page, text="ADRESY DO OBS  (Źródło → + → Przeglądarka)", font=self.F(9, True), fg=P_DIM,
+        tk.Label(page, text="OBS URLS  (Sources → + → Browser)", font=self.F(9, True), fg=P_DIM,
                  bg=P_BG, anchor="w").pack(fill="x", pady=(14, 8))
         self.obs_rows = tk.Frame(page, bg=P_BG)
         self.obs_rows.pack(fill="x")
         tips = self._card(page)
         tips.pack(fill="x", pady=(12, 0))
-        for tip in ("W OBS: Źródła → + → Przeglądarka (Browser) → wklej adres. Tło jest przezroczyste.",
-                    "„Wszystkie overlaye” ustaw na rozmiar swojego ekranu - overlaye będą tam, gdzie na ekranie.",
-                    "Pojedynczy overlay: ustaw szerokość/wysokość trochę większą niż overlay (np. 800×800).",
-                    "Overlaye idą do OBS nawet po „Ukryj” - możesz streamować z czystym ekranem."):
+        for tip in ("In OBS: Sources → + → Browser → paste the URL. The background is transparent.",
+                    "Set “All overlays” to your screen resolution - overlays appear where they are on screen.",
+                    "Single overlay: set width/height a bit larger than the overlay (e.g. 800×800).",
+                    "Overlays still go to OBS after “Hide” - you can stream with a clean screen."):
             tk.Label(tips, text="•  " + tip, font=self.F(9), fg=P_FG, bg=P_CARD, anchor="w", justify="left",
                      wraplength=int(640 * self.d)).pack(fill="x", padx=14, pady=3)
         tk.Frame(tips, bg=P_CARD, height=6).pack()
@@ -369,15 +369,15 @@ class App:
         for w in self.obs_rows.winfo_children():
             w.destroy()
         if self.obs.running:
-            host = "w sieci lokalnej i na tym PC" if self.cfg.get("obs_lan") else "tylko na tym PC"
-            self.obs_status.config(text=f"●  Działa na porcie {self.obs.port} ({host})", fg="#3ddc84")
+            host = "LAN and this PC" if self.cfg.get("obs_lan") else "this PC only"
+            self.obs_status.config(text=f"●  Running on port {self.obs.port} ({host})", fg="#3ddc84")
         else:
-            self.obs_status.config(text="○  Wyłączony" + (f" - {self.obs.error}" if self.obs.error else ""),
+            self.obs_status.config(text="○  Disabled" + (f" - {self.obs.error}" if self.obs.error else ""),
                                    fg=P_DIM)
             return
         sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
-        rows = [("Wszystkie overlaye", "stream", f"{sw}×{sh}")] + \
-               [(o.title.title() if o.key != "clock" else "Zegar", "overlay/" + o.key, "") for o in self.overlays]
+        rows = [("All overlays", "stream", f"{sw}×{sh}")] + \
+               [(o.title.title(), "overlay/" + o.key, "") for o in self.overlays]
         for name, path, size in rows:
             row = self._card(self.obs_rows)
             row.pack(fill="x", pady=(0, 6))
@@ -388,8 +388,8 @@ class App:
                 side="left")
             if size:
                 tk.Label(row, text=size, font=self.F(8), fg=P_DIM, bg=P_CARD).pack(side="left", padx=8)
-            for label, cmd in (("Otwórz", lambda u=url: webbrowser.open(u)),
-                               ("Kopiuj", lambda u=url: self._copy(u))):
+            for label, cmd in (("Open", lambda u=url: webbrowser.open(u)),
+                               ("Copy", lambda u=url: self._copy(u))):
                 b = tk.Label(row, text=label, font=self.F(9, True), fg=P_FG, bg=P_LINE, padx=10, pady=4,
                              cursor="hand2")
                 b.pack(side="right", padx=(0, 10))
@@ -398,7 +398,7 @@ class App:
     def _copy(self, text):
         self.root.clipboard_clear()
         self.root.clipboard_append(text)
-        self.obs_status.config(text=f"✓  Skopiowano: {text}", fg="#3ddc84")
+        self.obs_status.config(text=f"✓  Copied: {text}", fg="#3ddc84")
 
     def _obs_restart(self):
         self.obs.lan = bool(self.cfg.get("obs_lan"))
@@ -412,7 +412,7 @@ class App:
     def _build_licenses(self, parent):
         wrap = tk.Frame(parent, bg=P_BG)
         wrap.pack(fill="x", padx=22, pady=(18, 10))
-        tk.Label(wrap, text="LICENCJE", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
+        tk.Label(wrap, text="LICENSES", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
                                                                                                 pady=(0, 6))
         bar = tk.Frame(wrap, bg="#0b0b0d", highlightbackground=P_LINE, highlightthickness=1)
         bar.pack(fill="x")
@@ -439,7 +439,7 @@ class App:
             v = lic.get(key)
             if not v:
                 letter.config(text="–", bg="#2a2a30")
-                sr.config(text="brak danych", fg="#55555c", font=self.F(8))
+                sr.config(text="no data", fg="#55555c", font=self.F(8))
                 ir.config(text="")
                 continue
             parts = (v.get("lic") or "R 0.00").split()
@@ -456,8 +456,8 @@ class App:
     def _page_races(self, page):
         head = tk.Frame(page, bg=P_BG)
         head.pack(fill="x", pady=(0, 8))
-        tk.Label(head, text="OSTATNIE WYŚCIGI", font=self.F(9, True), fg=P_DIM, bg=P_BG).pack(side="left")
-        tk.Label(head, text="zapisywane automatycznie na mecie, gdy aplikacja jest włączona", font=self.F(8),
+        tk.Label(head, text="RECENT RACES", font=self.F(9, True), fg=P_DIM, bg=P_BG).pack(side="left")
+        tk.Label(head, text="saved automatically at the finish while the app is running", font=self.F(8),
                  fg="#55555c", bg=P_BG).pack(side="right")
         box = tk.Frame(page, bg=P_BG)
         box.pack(fill="both", expand=True)
@@ -481,12 +481,12 @@ class App:
     def _ago(ts):
         dt = time.time() - ts
         if dt < 3600:
-            return f"{max(1, int(dt // 60))} min temu"
+            return f"{max(1, int(dt // 60))} min ago"
         if dt < 86400:
             h = int(dt // 3600)
-            return f"{h} godz. temu"
+            return f"{h} hour{'s' if h > 1 else ''} ago"
         dd = int(dt // 86400)
-        return "wczoraj" if dd == 1 else f"{dd} dni temu"
+        return "yesterday" if dd == 1 else f"{dd} days ago"
 
     def _fill_races(self):
         for w in self.races_inner.winfo_children():
@@ -496,10 +496,10 @@ class App:
         if not races:
             c = self._card(self.races_inner)
             c.pack(fill="x")
-            tk.Label(c, text="Brak zapisanych wyścigów", font=self.F(13, True), fg=P_FG, bg=P_CARD).pack(
+            tk.Label(c, text="No saved races yet", font=self.F(13, True), fg=P_FG, bg=P_CARD).pack(
                 anchor="w", padx=16, pady=(14, 2))
-            tk.Label(c, text="Wyścig zapisze się sam, gdy dojedziesz do flagi w szachownicę z włączoną "
-                             "aplikacją. Zobaczysz tu tor, auto, SOF, miejsce, czasy, incydenty i zmianę iRatingu.",
+            tk.Label(c, text="A race is saved automatically when you take the checkered flag with the app running. "
+                             "You will see track, car, SOF, position, lap times, incidents and iRating change here.",
                      font=self.F(9), fg=P_DIM, bg=P_CARD, wraplength=int(620 * self.d), justify="left").pack(
                 anchor="w", padx=16, pady=(0, 14))
             return
@@ -537,15 +537,15 @@ class App:
         diff = (best - sbest) if best > 0 and sbest > 0 else None
         gain = r.get("ir_gain")
         tiles = [
-            ("Twoje najlepsze", overlays.fmt_lap(best) if best > 0 else "–", "#3ddc84"),
-            ("Najlepsze w sesji", overlays.fmt_lap(sbest) if sbest > 0 else "–", "#c77dff"),
-            ("Różnica", "0" if diff is not None and abs(diff) < 0.0005 else (f"+{diff:.3f}" if diff else "–"),
+            ("Your best lap", overlays.fmt_lap(best) if best > 0 else "–", "#3ddc84"),
+            ("Session best lap", overlays.fmt_lap(sbest) if sbest > 0 else "–", "#c77dff"),
+            ("Diff.", "0" if diff is not None and abs(diff) < 0.0005 else (f"+{diff:.3f}" if diff else "–"),
              P_RED if diff and diff > 0.0005 else P_FG),
-            ("Miejsce", f"{r.get('finish', '–')}  / {r.get('cars', '–')}", P_FG),
-            ("Zmiana iRatingu", "–" if gain is None else (f"▲ {gain}" if gain > 0 else (f"▼ {-gain}" if gain < 0
+            ("Finished", f"{r.get('finish', '–')}  / {r.get('cars', '–')}", P_FG),
+            ("iRating gain", "–" if gain is None else (f"▲ {gain}" if gain > 0 else (f"▼ {-gain}" if gain < 0
                                                                                           else "0")),
              "#3ddc84" if (gain or 0) > 0 else (P_RED if (gain or 0) < 0 else P_FG)),
-            ("Incydenty", str(r.get("inc", "–")), P_FG),
+            ("Incidents", str(r.get("inc", "–")), P_FG),
         ]
         for i, (label, value, col) in enumerate(tiles):
             tile = tk.Frame(grid, bg="#0c0c0e", highlightbackground=P_LINE, highlightthickness=1)
@@ -564,15 +564,15 @@ class App:
         left.pack(side="left", fill="both", expand=True, padx=16, pady=12)
         self.status = tk.Label(left, text="", font=self.F(9, True), fg=P_DIM, bg=P_CARD, anchor="w")
         self.status.pack(fill="x")
-        self.track_lbl = tk.Label(left, text="Brak sesji", font=self.F(15, True), fg=P_FG, bg=P_CARD, anchor="w")
+        self.track_lbl = tk.Label(left, text="No session", font=self.F(15, True), fg=P_FG, bg=P_CARD, anchor="w")
         self.track_lbl.pack(fill="x", pady=(2, 0))
-        self.session_lbl = tk.Label(left, text="Uruchom iRacing i wejdź do sesji", font=self.F(9), fg=P_DIM,
+        self.session_lbl = tk.Label(left, text="Start iRacing and join a session", font=self.F(9), fg=P_DIM,
                                     bg=P_CARD, anchor="w")
         self.session_lbl.pack(fill="x")
         stats = tk.Frame(hero, bg=P_CARD)
         stats.pack(side="right", padx=16, pady=12)
         self.stat = {}
-        for key, label in (("pos", "POZYCJA"), ("lic", "LICENCJA"), ("ir", "iRATING"), ("gain", "PROGNOZA iR")):
+        for key, label in (("pos", "POSITION"), ("lic", "LICENSE"), ("ir", "iRATING"), ("gain", "iR PREDICTION")):
             box = tk.Frame(stats, bg="#141417", highlightbackground=P_LINE, highlightthickness=1)
             box.pack(side="left", padx=4)
             tk.Label(box, text=label, font=self.F(7, True), fg=P_DIM, bg="#141417").pack(anchor="w", padx=10,
@@ -587,7 +587,7 @@ class App:
         return c
 
     def _page_overlays(self, page):
-        tk.Label(page, text="OVERLAYE", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
+        tk.Label(page, text="OVERLAYS", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
                                                                                                 pady=(0, 8))
         grid = tk.Frame(page, bg=P_BG)
         grid.pack(fill="both", expand=True)
@@ -599,7 +599,7 @@ class App:
                    pady=(0, 10))
             top = tk.Frame(c, bg=P_CARD)
             top.pack(fill="x", padx=14, pady=(12, 0))
-            tk.Label(top, text=ov.title.title() if ov.key != "clock" else "Zegar", font=self.F(12, True),
+            tk.Label(top, text=ov.title.title(), font=self.F(12, True),
                      fg=P_FG, bg=P_CARD).pack(side="left")
             Switch(top, ov.ocfg["visible"], lambda v, o=ov: (o.set_visible(v), self._refresh_bar()),
                    P_CARD, self.d).pack(side="right")
@@ -607,7 +607,7 @@ class App:
                      wraplength=int(300 * self.d)).pack(fill="x", padx=14, pady=(2, 6))
             row = tk.Frame(c, bg=P_CARD)
             row.pack(fill="x", padx=14, pady=(0, 12))
-            tk.Label(row, text="Rozmiar", font=self.F(8), fg=P_DIM, bg=P_CARD).pack(side="left")
+            tk.Label(row, text="Size", font=self.F(8), fg=P_DIM, bg=P_CARD).pack(side="left")
             sv = tk.DoubleVar(value=ov.ocfg["scale"])
             ov.scale_var = sv
             self._slider(row, sv, 0.5, 2.5, lambda val, o=ov: o.set_scale(float(val)))
@@ -617,13 +617,13 @@ class App:
             lbl.config(text=f"{int(sv.get() * 100)}%")
 
     def _page_settings(self, page):
-        tk.Label(page, text="USTAWIENIA", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
+        tk.Label(page, text="SETTINGS", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
                                                                                                   pady=(0, 8))
         st = self._card(page)
         st.pack(fill="x")
         row = tk.Frame(st, bg=P_CARD)
         row.pack(fill="x", padx=14, pady=(12, 4))
-        tk.Label(row, text="Przezroczystość overlayów", font=self.F(10), fg=P_FG, bg=P_CARD, width=24,
+        tk.Label(row, text="Overlay opacity", font=self.F(10), fg=P_FG, bg=P_CARD, width=24,
                  anchor="w").pack(side="left")
         op = tk.DoubleVar(value=self.cfg["opacity"])
 
@@ -632,39 +632,39 @@ class App:
             for ov in self.overlays:
                 ov.apply_style()
         self._slider(row, op, 0.3, 1.0, op_changed)
-        self._spin(st, "Aut przed / za w Relative", "relative_rows", 1, 6)
-        self._spin(st, "Wierszy na klasę w Standings", "standings_rows", 5, 40)
-        self._switch_row(st, "Standings: tylko moja klasa", "standings_only_my_class")
-        self._switch_row(st, "Radar: pokazuj tylko gdy ktoś jest blisko", "radar_auto_hide")
-        self._switch_row(st, "Ukryj Relative i Radar w kwalifikacjach", "hide_in_quali")
-        self._switch_row(st, "Uruchamiaj layouty od razu po starcie programu", "autostart_layouts")
-        self._switch_row(st, "Tryb demo (symulowany wyścig)", "demo",
+        self._spin(st, "Cars ahead / behind in Relative", "relative_rows", 1, 6)
+        self._spin(st, "Rows per class in Standings", "standings_rows", 5, 40)
+        self._switch_row(st, "Standings: my class only", "standings_only_my_class")
+        self._switch_row(st, "Radar: show only when a car is close", "radar_auto_hide")
+        self._switch_row(st, "Hide Relative and Radar in qualifying", "hide_in_quali")
+        self._switch_row(st, "Start layouts automatically when the app opens", "autostart_layouts")
+        self._switch_row(st, "Demo mode (simulated race)", "demo",
                          lambda: (self._make_source(), self._refresh_licenses()))
         tk.Frame(st, bg=P_CARD, height=10).pack()
 
     def _page_help(self, page):
-        tk.Label(page, text="SKRÓTY KLAWISZOWE", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(
+        tk.Label(page, text="HOTKEYS", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(
             fill="x", pady=(0, 8))
         c = self._card(page)
         c.pack(fill="x")
-        for keys, what in (("Ctrl + Shift + L", "Tryb edycji: przesuwanie i zmiana rozmiaru"),
-                           ("Ctrl + Shift + H", "Ukryj / pokaż wszystkie overlaye"),
-                           ("Kółko myszy", "Zmiana rozmiaru overlaya (w trybie edycji)"),
-                           ("Róg overlaya", "Przeciągnij, żeby zmienić rozmiar (w trybie edycji)")):
+        for keys, what in (("Ctrl + Shift + L", "Edit mode: move and resize overlays"),
+                           ("Ctrl + Shift + H", "Hide / show all overlays"),
+                           ("Mouse wheel", "Resize an overlay (in edit mode)"),
+                           ("Overlay corner", "Drag to resize (in edit mode)")):
             row = tk.Frame(c, bg=P_CARD)
             row.pack(fill="x", padx=14, pady=6)
             tk.Label(row, text=keys, font=("Bahnschrift SemiBold", 10), fg=P_FG, bg=P_LINE, padx=8, pady=3,
                      width=16).pack(side="left")
             tk.Label(row, text=what, font=self.F(10), fg=P_FG, bg=P_CARD, padx=12).pack(side="left")
-        tk.Label(page, text="WSKAZÓWKI", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(
+        tk.Label(page, text="TIPS", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(
             fill="x", pady=(16, 8))
         c2 = self._card(page)
         c2.pack(fill="x")
-        for tip in ("Ustaw iRacing w trybie okna bez ramki (borderless) - w pełnym ekranie overlaye są niewidoczne.",
-                    "Kliknij Start Layouts, potem Edytuj i ułóż overlaye na ekranie. Pozycje zapisują się same.",
-                    "Prognoza iRatingu liczona jest tylko w wyścigu, osobno dla każdej klasy.",
-                    f"Ustawienia, pozycje overlayów i historia: {DATA_DIR} - wspólne dla każdej wersji programu.",
-                    "Problemy? Szczegóły błędów są w pliku iRacingOverlay.log w tym samym folderze."):
+        for tip in ("Run iRacing in borderless windowed mode - overlays are not visible in exclusive fullscreen.",
+                    "Click Start Layouts, then Edit and arrange the overlays. Positions are saved automatically.",
+                    "The iRating prediction is calculated in races only, separately for each class.",
+                    f"Settings, overlay positions and history: {DATA_DIR} - shared by every version of the app.",
+                    "Problems? Error details are in iRacingOverlay.log in the same folder."):
             tk.Label(c2, text="•  " + tip, font=self.F(9), fg=P_FG, bg=P_CARD, anchor="w", justify="left",
                      wraplength=int(600 * self.d)).pack(fill="x", padx=14, pady=4)
         tk.Frame(c2, bg=P_CARD, height=6).pack()
@@ -716,7 +716,7 @@ class App:
         self.count_lbl.config(text=f"◧  {n}")
         self.lock_btn.config(bg=P_TOP if self.edit else P_RED, fg=P_DIM if self.edit else "#ffffff")
         self.unlock_btn.config(bg=P_EDIT if self.edit else P_TOP, fg="#000000" if self.edit else P_DIM)
-        self.hide_btn.config(text="👁  Pokaż" if self.hidden else "👁  Ukryj")
+        self.hide_btn.config(text="👁  Show" if self.hidden else "👁  Hide")
         self.start_btn.config(text="■   Stop Layouts" if self.running else "▶   Start Layouts",
                               bg=P_RED if self.running else "#2f2f36", fg="#ffffff")
 
@@ -837,21 +837,21 @@ class App:
     def _update_status(self, snap):
         self._refresh_licenses()
         if self.iracing_error and not self.cfg.get("demo"):
-            self.status.config(text="● BŁĄD", fg=P_RED)
+            self.status.config(text="● ERROR", fg=P_RED)
             self.session_lbl.config(text=self.iracing_error)
             return
         if not snap.connected:
-            self.status.config(text="○  NIEPOŁĄCZONO", fg=P_DIM)
-            self.track_lbl.config(text="Czekam na iRacing")
-            self.session_lbl.config(text="Uruchom iRacing i wejdź do sesji")
+            self.status.config(text="○  NOT CONNECTED", fg=P_DIM)
+            self.track_lbl.config(text="Waiting for iRacing")
+            self.session_lbl.config(text="Start iRacing and join a session")
             for v in self.stat.values():
                 v.config(text="–", fg=P_FG)
             return
-        self.status.config(text=f"●  POŁĄCZONO · {snap.source.upper()}", fg="#3ddc84")
+        self.status.config(text=f"●  CONNECTED · {snap.source.upper()}", fg="#3ddc84")
         self.track_lbl.config(text=snap.track_name or "—")
         sess = snap.session_type or "—"
         if 0 <= snap.time_left < 86400:
-            sess += f"   ·   do końca {overlays.fmt_session_time(snap.time_left)}"
+            sess += f"   ·   {overlays.fmt_session_time(snap.time_left)} left"
         me = snap.player
         if me:
             sess += f"   ·   SOF {snap.class_sof.get(me.class_id, '-')}"
