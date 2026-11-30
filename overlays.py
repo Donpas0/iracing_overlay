@@ -89,6 +89,10 @@ def _lighten(hex_color: str, k: float = 0.3) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
+def is_quali(session_type: str) -> bool:
+    return "qual" in (session_type or "").lower()
+
+
 def trim(name: str, n: int) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
@@ -486,6 +490,13 @@ class RelativeOverlay(OverlayWindow):
 
         if not snap.connected or not snap.player:
             self.draw_waiting(width, "Czekam na iRacing…")
+            return
+        if self.cfg.get("hide_in_quali", True) and is_quali(snap.session_type):
+            if self.edit:
+                self.draw_waiting(width, "Ukryty w kwalifikacjach (zmienisz w Ustawieniach)")
+            else:
+                self.canvas.delete("all")
+                self.finish(width, 10, border=False)  # pusta, przezroczysta klatka
             return
 
         self.canvas.delete("all")

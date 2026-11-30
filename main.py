@@ -46,6 +46,7 @@ PFS = "Segoe UI Semibold"
 DEFAULT_CFG = {
     "opacity": 0.92,
     "radar_auto_hide": True,
+    "hide_in_quali": True,
     "obs_enabled": True,
     "obs_port": 8186,
     "obs_lan": False,
@@ -604,6 +605,7 @@ class App:
         self._spin(st, "Wierszy na klasę w Standings", "standings_rows", 5, 40)
         self._switch_row(st, "Standings: tylko moja klasa", "standings_only_my_class")
         self._switch_row(st, "Radar: pokazuj tylko gdy ktoś jest blisko", "radar_auto_hide")
+        self._switch_row(st, "Ukryj Relative i Radar w kwalifikacjach", "hide_in_quali")
         self._switch_row(st, "Tryb demo (symulowany wyścig)", "demo",
                          lambda: (self._make_source(), self._refresh_licenses()))
         tk.Frame(st, bg=P_CARD, height=10).pack()
@@ -773,6 +775,7 @@ class App:
                         except Exception as e:
                             overlays.log_error("odczyt inputów", e)
                             fast = FastData()
+                        fast.session_type = "" if preview else self.snap.session_type
                     ov.safe_update(fast)
             for ov in self.overlays:
                 if ov.ocfg["visible"] and active:

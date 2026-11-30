@@ -7,7 +7,7 @@ import datetime
 import math
 from collections import deque
 
-from overlays import (OverlayWindow, BG, BG_HEADER, FG, FG_DIM, ACCENT, YELLOW, EDIT, POS_BG,
+from overlays import (OverlayWindow, is_quali, BG, BG_HEADER, FG, FG_DIM, ACCENT, YELLOW, EDIT, POS_BG,
                       fmt_session_time)
 from telemetry import FastData, Snapshot, CAR_LEFT, CAR_RIGHT, CAR_LR, TWO_LEFT, TWO_RIGHT
 
@@ -142,6 +142,14 @@ class RadarOverlay(OverlayWindow):
             else:
                 cv.delete("all")
                 self.finish(W, H, border=False)
+            return
+
+        if self.cfg.get("hide_in_quali", True) and is_quali(f.session_type):
+            cv.delete("all")
+            if self.edit:
+                cv.create_round_rect(0, 0, W, H, 10 * s, fill="#00000070")
+                self.text(W / 2, H / 2, "Ukryty w kwalifikacjach", self.f_tiny, EDIT, "center")
+            self.finish(W, H, border=self.edit)
             return
 
         near = [(d, i) for d, i in f.near if abs(d) <= self.RANGE]

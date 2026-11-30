@@ -88,6 +88,7 @@ class FastData:
     left_right: int = 0       # iRacing CarLeftRight (0 off, 1 clear, 2 L, 3 R, 4 LR, 5 2xL, 6 2xR)
     near: list = field(default_factory=list)  # [(odległość_m, idx)], + = przed nami
     on_track: bool = False
+    session_type: str = ""    # uzupełniane z ostatniego Snapshot (np. do ukrywania radaru w kwalifikacjach)
 
 
 CAR_LEFT, CAR_RIGHT, CAR_LR, TWO_LEFT, TWO_RIGHT = 2, 3, 4, 5, 6
