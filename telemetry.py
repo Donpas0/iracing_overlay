@@ -356,6 +356,23 @@ class IRacingSource:
                 c.start_pos = self._start_positions.get(c.idx, c.class_pos)
         return snap
 
+    def read_tel(self):
+        """Player car channels for telemetry recording (60 Hz)."""
+        if not (self.started and self.ir.is_initialized and self.ir.is_connected):
+            return None
+        ir = self.ir
+        g = lambda k, d=0: (ir[k] if ir[k] is not None else d)
+        surf = g("PlayerTrackSurface", -1)
+        return {
+            "t": float(g("SessionTime", 0.0)), "pct": float(g("LapDistPct", 0.0)),
+            "spd": float(g("Speed", 0.0)), "thr": float(g("Throttle", 0.0)), "brk": float(g("Brake", 0.0)),
+            "clu": 1.0 - float(g("Clutch", 1.0)), "str": float(g("SteeringWheelAngle", 0.0)),
+            "gear": int(g("Gear", 0)), "rpm": float(g("RPM", 0.0)), "lat": float(g("LatAccel", 0.0)),
+            "lon": float(g("LongAccel", 0.0)), "yaw": float(g("Yaw", 0.0)),
+            "surface": int(surf), "pit": bool(g("OnPitRoad", False)),
+            "on_track": bool(g("IsOnTrack", False)) and int(surf) != -1, "track_len": self._track_len,
+        }
+
     def read_fast(self) -> FastData:
         if not (self.started and self.ir.is_initialized and self.ir.is_connected):
             return FastData()

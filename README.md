@@ -52,6 +52,17 @@ The background is transparent. Overlays are sent to OBS even when hidden on your
 A race is saved automatically when you take the checkered flag with the app running: track, car, series, SOF, finishing position, your best lap vs. session best, incidents and iRating change (predicted at the finish).
 The license bar fills in when you join a session in each category (iRacing only exposes the current category's license in a session).
 
+## Telemetry analysis
+
+The app records your car at 60 Hz in the background (speed, throttle, brake, clutch, steering, gear, RPM, g-forces, heading) and saves every completed lap to `%APPDATA%\iRacingOverlay\telemetry`. Laps with an off-track or pit-road moment are marked invalid.
+
+**Telemetry tab:** pick a session, click a lap to compare it (B, orange) with the reference lap (A, cyan – the best valid lap by default, double-click another lap to change it).
+- Charts vs distance: time delta, speed, throttle %, brake %, steering angle, gear. Hover to see exact values.
+- Track map coloured by where lap B gains (green) or loses (red) time.
+- Corner table: braking point, max brake %, minimum speed, average throttle in the corner, exit speed and time gained/lost per corner.
+
+With no recorded sessions yet, a demo session is shown. Recording can be turned off in Settings.
+
 ## How the iRating prediction works
 
 iRacing does not publish its formula. The app uses the community formula (the same one RaceLab and others use): win probabilities for every pair of drivers in the class based on `1600 / ln 2`, summed into an expected score, then `(drivers beaten − expected − fudge) × 200 / starters`. Calculated per class from live positions; usually within a few points of the real result. Races only.

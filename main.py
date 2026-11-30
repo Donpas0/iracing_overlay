@@ -24,6 +24,8 @@ from telemetry import DemoSource, Snapshot, FastData
 from widgets import InputsOverlay, RadarOverlay, ClockOverlay
 from history import History, CATEGORIES, demo_races, demo_licenses
 from obs import ObsServer
+import teledata
+from analysis import TelemetryPage
 import webbrowser
 
 if getattr(sys, "frozen", False):  # uruchomione jako .exe (PyInstaller)
@@ -71,6 +73,7 @@ DEFAULT_CFG = {
     "radar_auto_hide": True,
     "hide_in_quali": True,
     "autostart_layouts": False,
+    "record_telemetry": True,
     "obs_enabled": True,
     "obs_port": 8186,
     "obs_lan": False,
@@ -209,6 +212,11 @@ class App:
         self.snap = Snapshot()
         self.preview_snap = Snapshot()
         self.history = History(HISTORY_PATH)
+        self.tel_dir = os.path.join(DATA_DIR, "telemetry")
+        self.recorder = teledata.Recorder(
+            lambda: None if self.cfg.get("demo") else self.source, lambda: self.snap, self.tel_dir,
+            lambda: bool(self.cfg.get("record_telemetry", True)))
+        self.recorder.start()
         self._races_shown = None
 
         self.overlays = [cls(self.root, self.cfg, self.mark_dirty) for cls in
@@ -294,8 +302,10 @@ class App:
         self._build_hero(content)
         holder = tk.Frame(content, bg=P_BG)
         holder.pack(fill="both", expand=True, padx=22, pady=(4, 10))
+        self.holder = holder
         for key, label, icon, builder in (("overlays", "Overlays", "◧", self._page_overlays),
                                           ("races", "Recent races", "⚑", self._page_races),
+                                          ("telemetry", "Telemetry", "∿", self._page_telemetry),
                                           ("obs", "OBS / Stream", "⦿", self._page_obs),
                                           ("settings", "Settings", "⚙", self._page_settings),
                                           ("help", "Hotkeys & help", "⌨", self._page_help)):
@@ -333,11 +343,25 @@ class App:
         self.page = key
         if key == "races":
             self._fill_races()
+        # telemetry needs the whole height -> hide licenses + session card there
+        if hasattr(self, "lic_wrap"):
+            if key == "telemetry":
+                self.lic_wrap.pack_forget()
+                self.hero.pack_forget()
+            elif not self.hero.winfo_ismapped():
+                self.lic_wrap.pack(fill="x", padx=22, pady=(18, 10), before=self.holder)
+                self.hero.pack(fill="x", padx=22, pady=(0, 12), before=self.holder)
+        if key == "telemetry":
+            self.tel_page.refresh()
         for k, p in self.pages.items():
             p.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
         for k in self.nav:
             self._nav_paint(k)
+
+    # -------------------------------------------------------------- telemetry
+    def _page_telemetry(self, page):
+        self.tel_page = TelemetryPage(page, self)
 
     # -------------------------------------------------------------------- OBS
     def _page_obs(self, page):
@@ -412,6 +436,7 @@ class App:
     def _build_licenses(self, parent):
         wrap = tk.Frame(parent, bg=P_BG)
         wrap.pack(fill="x", padx=22, pady=(18, 10))
+        self.lic_wrap = wrap
         tk.Label(wrap, text="LICENSES", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
                                                                                                 pady=(0, 6))
         bar = tk.Frame(wrap, bg="#0b0b0d", highlightbackground=P_LINE, highlightthickness=1)
@@ -559,6 +584,7 @@ class App:
         d = self.d
         hero = tk.Frame(parent, bg=P_CARD, highlightbackground=P_LINE, highlightthickness=1)
         hero.pack(fill="x", padx=22, pady=(0, 12))
+        self.hero = hero
         tk.Frame(hero, bg=P_RED, width=int(4 * d)).pack(side="left", fill="y")
         left = tk.Frame(hero, bg=P_CARD)
         left.pack(side="left", fill="both", expand=True, padx=16, pady=12)
@@ -638,6 +664,7 @@ class App:
         self._switch_row(st, "Radar: show only when a car is close", "radar_auto_hide")
         self._switch_row(st, "Hide Relative and Radar in qualifying", "hide_in_quali")
         self._switch_row(st, "Start layouts automatically when the app opens", "autostart_layouts")
+        self._switch_row(st, "Record telemetry for the Telemetry tab", "record_telemetry")
         self._switch_row(st, "Demo mode (simulated race)", "demo",
                          lambda: (self._make_source(), self._refresh_licenses()))
         tk.Frame(st, bg=P_CARD, height=10).pack()
@@ -821,6 +848,8 @@ class App:
             self._update_status(self.snap)
             if self.page == "races" and self._races_shown != len(self.history.races):
                 self._fill_races()
+            if self.page == "telemetry":
+                self.tel_page.update_status()
         if self._ticks % 240 == 0 and not self.edit:
             for ov in self.overlays:
                 ov.keep_on_top()
@@ -868,6 +897,7 @@ class App:
 
     def quit(self):
         self.alive = False
+        self.recorder.alive = False
         self.obs.stop()
         save_cfg(self.cfg)
         self.history.save()
