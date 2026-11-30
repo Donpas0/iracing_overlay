@@ -19,6 +19,15 @@ Lekki overlay w stylu RaceLab: przezroczyste okna zawsze na wierzchu, które czy
 - przy długiej stawce: czołówka + okno wokół ciebie (jak w RaceLab)
 - stopka: `PROGNOZA iR 2150 → 2187`
 
+**Inputs** – gaz (zielony), hamulec (czerwony), sprzęgło (niebieskie): wykres z ostatnich ~5 s, słupki w %,
+kierownica obracająca się z kątem skrętu w stopniach (L/P), bieg i prędkość.
+
+**Radar** – twoje auto na środku; auta z przodu/tyłu w odległości do 16 m, auta obok (wg spottera iRacinga)
+na lewym/prawym pasie. Auto bliżej niż 8 m albo obok ciebie świeci na **żółto**, a przy boku pojawia się żółty pasek.
+Domyślnie radar pokazuje się tylko, gdy ktoś jest blisko.
+
+**Zegar** – aktualna godzina, dzień i czas do końca sesji.
+
 ## Plik .exe bez instalowania Pythona (GitHub buduje go za ciebie)
 
 1. Załóż darmowe konto na github.com i utwórz nowe repozytorium (**New repository**, np. `iracing-overlay`).

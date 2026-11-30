@@ -28,6 +28,8 @@ LAPPING_US = "#ff8a80"   # auto okrążenie przed nami
 LAPPED = "#7fb3ff"       # auto zdublowane przez nas
 PIT_BG = "#e8c400"
 EDIT = "#00d1ff"          # kolor trybu edycji
+ACCENT = "#e10600"        # czerwony akcent (styl RaceLab)
+YELLOW = "#ffd400"
 
 IS_WIN = sys.platform.startswith("win")
 DPI = 1.0  # ustawiane przez main.py (skalowanie ekranu Windows, np. 1.25 / 1.5)
@@ -162,16 +164,24 @@ class OverlayWindow:
     """
     key = "base"
     title = "OVERLAY"
+    desc = ""
     default_pos = (100, 100)
+    every = 3          # rysuj co N ticków (tick = 1/30 s)
+    fast = False       # True = dostaje FastData zamiast Snapshot
     SNAP = 12
+
+    def default_position(self, sw, sh):
+        return self.default_pos
 
     def __init__(self, root: tk.Tk, cfg: dict, on_change=None):
         self.cfg = cfg
         self.on_change = on_change or (lambda: None)
         self.peers: list[OverlayWindow] = []
         self.ocfg = cfg.setdefault("overlays", {}).setdefault(self.key, {})
-        self.ocfg.setdefault("x", self.default_pos[0])
-        self.ocfg.setdefault("y", self.default_pos[1])
+        self._root = root
+        dx, dy = self.default_position(root.winfo_screenwidth(), root.winfo_screenheight())
+        self.ocfg.setdefault("x", int(dx))
+        self.ocfg.setdefault("y", int(dy))
         self.ocfg.setdefault("visible", True)
         self.ocfg.setdefault("scale", 1.0)
 
@@ -214,6 +224,8 @@ class OverlayWindow:
         self.f_small = tkfont.Font(family=num_fam, size=px(11.5), weight=num_w)
         self.f_mono = tkfont.Font(family=num_fam, size=px(14), weight=num_w)
         self.f_pos = tkfont.Font(family=num_fam, size=px(15), weight=num_w)
+        self.f_tiny = tkfont.Font(family=num_fam, size=px(9.5), weight=num_w)
+        self.f_big = tkfont.Font(family=num_fam, size=px(30), weight=num_w)
         self.win.attributes("-alpha", float(self.cfg.get("opacity", 0.92)))
 
     def set_scale(self, v: float):
@@ -256,12 +268,13 @@ class OverlayWindow:
             self.win.lift()
 
     def reset_position(self):
-        self.ocfg["x"], self.ocfg["y"] = self.default_pos
+        dx, dy = self.default_position(self._root.winfo_screenwidth(), self._root.winfo_screenheight())
+        self.ocfg["x"], self.ocfg["y"] = int(dx), int(dy)
         self.ocfg["scale"] = 1.0
         self.apply_style()
         if self.scale_var is not None:
             self.scale_var.set(1.0)
-        self.win.geometry(f"+{self.default_pos[0]}+{self.default_pos[1]}")
+        self.win.geometry(f"+{int(dx)}+{int(dy)}")
         self.on_change()
 
     # -- mysz (tylko w trybie edycji)
@@ -366,10 +379,12 @@ class OverlayWindow:
         self.text(x + w - lw / 2, y_mid, letter, self.f_small, "#ffffff", "center")
 
     def header(self, width, left, right=""):
-        h = int(self.row_h * 1.05)
+        h = int(self.row_h * 1.1)
+        acc = EDIT if self.edit else ACCENT
         self.rect(0, 0, width, h, BG_HEADER)
-        self.rect(0, h - max(2, int(2 * self.s)), width, h, EDIT if self.edit else "#e10600")
-        self.text(int(10 * self.s), h / 2, left, self.f_mono, FG)
+        self.rect(0, 0, 4 * self.s, h, acc)
+        self.rect(0, h - 1, width, h, "#26272d")
+        self.text(int(14 * self.s), h / 2, left, self.f_mono, FG)
         if self.edit:
             right = f"✥ przeciągnij   ⤡ róg / kółko = rozmiar   {int(self.ocfg['scale'] * 100)}%"
             self.text(width - int(8 * self.s), h / 2, right, self.f_small, EDIT, "e")
@@ -388,9 +403,9 @@ class OverlayWindow:
             x += self.f_small.measure(value) + int(14 * self.s)
         return y + h
 
-    def finish(self, width, height):
+    def finish(self, width, height, border=True):
         width, height = int(width), int(height)
-        if self.edit:
+        if self.edit and border:
             self.canvas.create_rectangle(1, 1, width - 2, height - 2, outline=EDIT, width=2, dash=(6, 3))
             g = max(14, int(16 * self.s))
             self.canvas.create_polygon(width, height - g, width, height, width - g, height, fill=EDIT, outline="")
@@ -425,7 +440,11 @@ class OverlayWindow:
 class RelativeOverlay(OverlayWindow):
     key = "relative"
     title = "RELATIVE"
-    default_pos = (60, 520)
+    desc = "Auta przed i za tobą, luki, licencja, iR i jego zmiana"
+    every = 3
+
+    def default_position(self, sw, sh):
+        return 40, int(sh * 0.55)
 
     def update(self, snap: Snapshot):
         s = self.s
@@ -498,7 +517,9 @@ class RelativeOverlay(OverlayWindow):
 class StandingsOverlay(OverlayWindow):
     key = "standings"
     title = "STANDINGS"
-    default_pos = (60, 60)
+    desc = "Tabela wyników z klasami, czasami i prognozą iRatingu"
+    every = 6
+    default_pos = (40, 40)
 
     def _pick_rows(self, cars, max_rows):
         """Jak w RaceLab: czołówka + okno wokół gracza, gdy klasa jest długa."""
@@ -551,6 +572,19 @@ class StandingsOverlay(OverlayWindow):
             self.text(width - 8 * s, y + ch / 2, info, self.f_small, FG_DIM, "e")
             y += ch
 
+            # nagłówki kolumn
+            hh = int(rh * 0.62)
+            self.rect(0, y, width, y + hh, BG_HEADER)
+            cols = [(c_pos / 2, "P", "center"), (c_pos + c_gain + c_num + 4 * s, "KIEROWCA", "w"),
+                    (c_pos + c_gain + c_num + c_name + c_lic / 2, "LIC", "center"),
+                    (c_pos + c_gain + c_num + c_name + c_lic + c_ir / 2, "iR", "center"),
+                    (c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir / 2, "±iR", "center"),
+                    (c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last - 4 * s, "OSTATNIE", "e"),
+                    (c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last + c_best - 4 * s, "NAJLEPSZE", "e"),
+                    (width - 8 * s, "STRATA", "e")]
+            for cx, label, anc in cols:
+                self.text(cx, y + hh / 2, label, self.f_tiny, FG_DIM, anc)
+            y += hh
             best_lap = min((c.best for c in cars if c.best > 0), default=-1)
             rows, gapped = self._pick_rows(cars, max_rows)
             prev_pos = 0

@@ -67,6 +67,60 @@ class Snapshot:
         return self.cars.get(self.player_idx)
 
 
+@dataclass
+class FastData:
+    """Dane odświeżane 30x/s: pedały, kierownica i otoczenie auta (radar)."""
+    connected: bool = False
+    throttle: float = 0.0     # 0..1
+    brake: float = 0.0
+    clutch: float = 0.0       # 0..1 = wciśnięcie pedału
+    steer: float = 0.0        # rad, + = w lewo
+    steer_max: float = 0.0    # rad
+    gear: int = 0
+    speed: float = 0.0        # m/s
+    rpm: float = 0.0
+    left_right: int = 0       # iRacing CarLeftRight (0 off, 1 clear, 2 L, 3 R, 4 LR, 5 2xL, 6 2xR)
+    near: list = field(default_factory=list)  # [(odległość_m, idx)], + = przed nami
+    on_track: bool = False
+
+
+CAR_LEFT, CAR_RIGHT, CAR_LR, TWO_LEFT, TWO_RIGHT = 2, 3, 4, 5, 6
+RADAR_RANGE = 30.0  # m
+
+
+def _near_cars(me_idx, pcts, on_pit, surface, track_len):
+    if me_idx < 0 or me_idx >= len(pcts) or track_len <= 0:
+        return []
+    me = pcts[me_idx]
+    if me < 0:
+        return []
+    out = []
+    for i, p in enumerate(pcts):
+        if i == me_idx or p < 0:
+            continue
+        if (i < len(on_pit) and on_pit[i]) or (i < len(surface) and surface[i] in (-1, 1, 2)):
+            continue  # pit / garaż / nie na torze
+        d = p - me
+        if d > 0.5:
+            d -= 1.0
+        elif d < -0.5:
+            d += 1.0
+        d *= track_len
+        if abs(d) <= RADAR_RANGE:
+            out.append((d, i))
+    out.sort(key=lambda x: abs(x[0]))
+    return out
+
+
+def _track_len_m(s) -> float:
+    try:
+        v, unit = str(s).split()[:2]
+        v = float(v)
+        return v * 1000 if unit.lower().startswith("km") else v * 1609.34
+    except (ValueError, AttributeError):
+        return 0.0
+
+
 # --------------------------------------------------------------------- wspólna logika
 
 LIC_COLORS = {
@@ -143,6 +197,8 @@ class IRacingSource:
         self._session_key = None
         self._best: dict[int, float] = {}   # pamięć czasów - nie znikają po zjeździe do pitu/garażu
         self._last: dict[int, float] = {}
+        self._track_len = 0.0
+        self._player = -1
 
     def _ensure(self) -> bool:
         if self.started and not (self.ir.is_initialized and self.ir.is_connected):
@@ -174,6 +230,8 @@ class IRacingSource:
         snap.session_type = sess.get("SessionType", "") or ""
         snap.is_race = "race" in snap.session_type.lower()
         snap.track_name = wi.get("TrackDisplayName", "")
+        self._track_len = _track_len_m(wi.get("TrackLength", ""))
+        self._player = di.get("DriverCarIdx", -1)
         snap.player_idx = di.get("DriverCarIdx", -1)
         snap.time_left = ir["SessionTimeRemain"] or -1
         laps = ir["SessionLapsRemainEx"]
@@ -275,6 +333,27 @@ class IRacingSource:
                 c.start_pos = self._start_positions.get(c.idx, c.class_pos)
         return snap
 
+    def read_fast(self) -> FastData:
+        if not (self.started and self.ir.is_initialized and self.ir.is_connected):
+            return FastData()
+        ir = self.ir
+        g = lambda k, d=0: (ir[k] if ir[k] is not None else d)
+        f = FastData(connected=True)
+        f.throttle = float(g("Throttle", 0.0))
+        f.brake = float(g("Brake", 0.0))
+        f.clutch = 1.0 - float(g("Clutch", 1.0))
+        f.steer = float(g("SteeringWheelAngle", 0.0))
+        f.steer_max = float(g("SteeringWheelAngleMax", 0.0))
+        f.gear = int(g("Gear", 0))
+        f.speed = float(g("Speed", 0.0))
+        f.rpm = float(g("RPM", 0.0))
+        f.left_right = int(g("CarLeftRight", 0))
+        f.on_track = bool(g("IsOnTrack", False))
+        if f.on_track:
+            f.near = _near_cars(self._player, g("CarIdxLapDistPct", []) or [], g("CarIdxOnPitRoad", []) or [],
+                                g("CarIdxTrackSurface", []) or [], self._track_len)
+        return f
+
     def close(self):
         if self.started:
             self.ir.shutdown()
@@ -353,6 +432,28 @@ class DemoSource:
             for i, c in enumerate(sorted(cls, key=lambda c: -self.cars[c.idx]["offset"]), 1):
                 c.start_pos = i
         return snap
+
+    def read_fast(self) -> FastData:
+        t = time.time() - self.t0
+        ph = t % 12.0  # 12-sekundowy "zakręt": hamowanie -> skręt -> gaz
+        f = FastData(connected=True, on_track=True)
+        f.brake = max(0.0, min(1.0, 1.0 - abs(ph - 2.0) / 1.2)) if ph < 3.2 else 0.0
+        f.throttle = 0.0 if ph < 3.3 else min(1.0, (ph - 3.3) / 2.0) * (0.85 + 0.15 * math.sin(t * 3))
+        f.clutch = max(0.0, 1.0 - abs(ph - 1.6) / 0.25) if 1.3 < ph < 1.9 else 0.0
+        f.steer_max = math.radians(270)
+        f.steer = math.radians(95) * math.sin(max(0.0, ph - 2.0) / 5.0 * math.pi) if ph > 2.0 and ph < 7.0 else 0.0
+        f.gear = 2 if ph < 4 else (3 if ph < 7 else 4)
+        f.speed = (120 - 60 * f.brake + 40 * f.throttle) / 3.6
+        f.rpm = 5200 + 2000 * f.throttle
+        # radar: auto, które dojeżdża z tyłu, jedzie obok i wychodzi przed nas
+        d = 14.0 * math.sin(t / 3.0)
+        f.near = [(d, 99)]
+        if abs(d) < 5.5:
+            f.left_right = CAR_LEFT
+        d2 = -22.0 + (t * 3.0) % 40
+        f.near.append((d2, 98))
+        f.near.sort(key=lambda x: abs(x[0]))
+        return f
 
     def close(self):
         pass

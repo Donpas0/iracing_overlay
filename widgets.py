@@ -1,0 +1,238 @@
+"""
+Dodatkowe widżety: Inputs (pedały + kierownica), Radar (auta wokół ciebie), Zegar.
+"""
+from __future__ import annotations
+
+import datetime
+import math
+from collections import deque
+
+from overlays import (OverlayWindow, BG, BG_HEADER, FG, FG_DIM, ACCENT, YELLOW, EDIT, POS_BG,
+                      fmt_session_time)
+from telemetry import FastData, Snapshot, CAR_LEFT, CAR_RIGHT, CAR_LR, TWO_LEFT, TWO_RIGHT
+
+C_THROTTLE = "#2bd96b"
+C_BRAKE = "#ff3b3b"
+C_CLUTCH = "#3fa9ff"
+GRID = "#23252b"
+
+
+# ------------------------------------------------------------------------- INPUTS
+
+class InputsOverlay(OverlayWindow):
+    key = "inputs"
+    title = "INPUTS"
+    desc = "Gaz, hamulec, sprzęgło, wykres i kierownica ze stopniami skrętu"
+    every = 1
+    fast = True
+    HISTORY = 150  # ~5 s przy 30 Hz
+
+    def __init__(self, *a, **k):
+        self.hist = deque(maxlen=self.HISTORY)
+        super().__init__(*a, **k)
+
+    def default_position(self, sw, sh):
+        return int(sw / 2 - 260 * self._dpi()), int(sh - 150 * self._dpi())
+
+    @staticmethod
+    def _dpi():
+        import overlays
+        return overlays.DPI
+
+    def update(self, f: FastData):
+        s = self.s
+        H = int(96 * s)
+        gw = 250 * s
+        bar_w, bar_gap = 15 * s, 6 * s
+        wheel_d = 70 * s
+        width = int(14 * s + gw + 14 * s + 3 * bar_w + 2 * bar_gap + 16 * s + wheel_d + 16 * s + 70 * s + 10 * s)
+        if not f.connected:
+            self.draw_waiting(width, "Czekam na iRacing…")
+            return
+        self.hist.append((f.throttle, f.brake, f.clutch))
+
+        cv = self.canvas
+        cv.delete("all")
+        self.rect(0, 0, width, H, BG)
+        self.rect(0, 0, 4 * s, H, EDIT if self.edit else ACCENT)
+
+        # --- wykres
+        x0, y0, y1 = 14 * s, 10 * s, H - 10 * s
+        gh = y1 - y0
+        self.rect(x0, y0, x0 + gw, y1, POS_BG)
+        for q in (0.25, 0.5, 0.75):
+            yy = y1 - gh * q
+            cv.create_line(x0, yy, x0 + gw, yy, fill=GRID)
+        n = len(self.hist)
+        if n > 1:
+            step = gw / (self.HISTORY - 1)
+            xs = [x0 + gw - (n - 1 - i) * step for i in range(n)]
+            for k, col, wd in ((2, C_CLUTCH, 1.5), (1, C_BRAKE, 2.2), (0, C_THROTTLE, 2.2)):
+                pts = []
+                for i, v in enumerate(self.hist):
+                    pts += [xs[i], y1 - gh * max(0.0, min(1.0, v[k]))]
+                cv.create_line(*pts, fill=col, width=max(1, int(wd * s)), smooth=False)
+
+        # --- słupki
+        x = x0 + gw + 14 * s
+        for val, col, lbl in ((f.clutch, C_CLUTCH, "C"), (f.brake, C_BRAKE, "B"), (f.throttle, C_THROTTLE, "T")):
+            by0, by1 = y0, y1 - 14 * s
+            self.rect(x, by0, x + bar_w, by1, POS_BG)
+            v = max(0.0, min(1.0, val))
+            if v > 0.005:
+                self.rect(x, by1 - (by1 - by0) * v, x + bar_w, by1, col)
+            self.text(x + bar_w / 2, y1 - 5 * s, f"{int(round(v * 100))}", self.f_tiny, FG, "center")
+            x += bar_w + bar_gap
+        x += 16 * s - bar_gap
+
+        # --- kierownica
+        cx, cy, r = x + wheel_d / 2, H / 2 - 4 * s, wheel_d / 2 - 4 * s
+        ring = max(3, int(7 * s))
+        cv.create_oval(cx - r, cy - r, cx + r, cy + r, outline="#d9dade", width=ring)
+        a = f.steer  # + = w lewo -> obrót przeciwnie do wskazówek zegara
+        # ramiona kierownicy
+        for ang in (a + math.pi / 2, a - math.pi / 2, a + math.pi):
+            ex, ey = cx - r * math.sin(ang), cy - r * math.cos(ang)
+            cv.create_line(cx, cy, ex, ey, fill="#9fa2aa", width=max(2, int(4 * s)))
+        mx, my = cx - r * math.sin(a), cy - r * math.cos(a)
+        cv.create_line(cx - (r - ring) * math.sin(a), cy - (r - ring) * math.cos(a), mx, my,
+                       fill=ACCENT, width=max(3, int(8 * s)))
+        hub = 9 * s
+        cv.create_oval(cx - hub, cy - hub, cx + hub, cy + hub, fill="#2a2b31", outline="")
+        deg = math.degrees(f.steer)
+        side = "L" if deg > 0.5 else ("P" if deg < -0.5 else "")
+        self.text(cx, H - 9 * s, f"{abs(deg):.0f}° {side}".strip(), self.f_small, FG, "center")
+        x += wheel_d + 16 * s
+
+        # --- bieg i prędkość
+        gear = "R" if f.gear < 0 else ("N" if f.gear == 0 else str(f.gear))
+        self.text(x + 35 * s, H / 2 - 10 * s, gear, self.f_big, FG, "center")
+        self.text(x + 35 * s, H / 2 + 20 * s, f"{f.speed * 3.6:.0f} km/h", self.f_small, FG_DIM, "center")
+        self.finish(width, H)
+
+
+# -------------------------------------------------------------------------- RADAR
+
+class RadarOverlay(OverlayWindow):
+    key = "radar"
+    title = "RADAR"
+    desc = "Auta blisko ciebie (z tyłu, z boku, z przodu) podświetlone na żółto"
+    every = 1
+    fast = True
+    RANGE = 16.0     # m widoczne w górę i w dół
+    WARN = 8.0       # m - od tej odległości auto robi się żółte
+    SIDE = 6.5       # m - auto uznane za "obok"
+
+    def default_position(self, sw, sh):
+        import overlays
+        return int(sw / 2 - 90 * overlays.DPI), int(sh * 0.52)
+
+    def update(self, f: FastData):
+        s = self.s
+        W, H = int(180 * s), int(240 * s)
+        cv = self.canvas
+        auto_hide = self.cfg.get("radar_auto_hide", True)
+        if not f.connected:
+            if self.edit:
+                self.draw_waiting(W, "Czekam na iRacing…")
+            else:
+                cv.delete("all")
+                self.finish(W, H, border=False)
+            return
+
+        near = [(d, i) for d, i in f.near if abs(d) <= self.RANGE]
+        lr = f.left_right
+        side_active = lr in (CAR_LEFT, CAR_RIGHT, CAR_LR, TWO_LEFT, TWO_RIGHT)
+        cv.delete("all")
+        if auto_hide and not self.edit and not side_active and not any(abs(d) <= self.RANGE * 0.8 for d, _ in near):
+            self.finish(W, H, border=False)  # nic w pobliżu -> overlay niewidoczny
+            return
+
+        cx, cy = W / 2, H / 2
+        ppm = (H / 2 - 14 * s) / self.RANGE
+        car_w, car_l = 18 * s, 4.6 * ppm
+        lane = 30 * s
+
+        # tło: półprzezroczyste pole + linie pasów i strefa ostrzeżenia
+        self.rect(0, 0, W, H, BG)
+        self.rect(0, cy - self.WARN * ppm, W, cy + self.WARN * ppm, "#1c1d22")
+        for lx in (cx - lane / 2 - car_w / 2 - 2 * s, cx + lane / 2 + car_w / 2 + 2 * s):
+            cv.create_line(lx, 6 * s, lx, H - 6 * s, fill=GRID, dash=(4, 4))
+        for m in (-10, -5, 5, 10):
+            yy = cy - m * ppm
+            cv.create_line(6 * s, yy, 14 * s, yy, fill=GRID)
+            cv.create_line(W - 14 * s, yy, W - 6 * s, yy, fill=GRID)
+
+        # przypisz auta obok (wg CarLeftRight) do najbliższych aut
+        want_left = {CAR_LEFT: 1, CAR_LR: 1, TWO_LEFT: 2}.get(lr, 0)
+        want_right = {CAR_RIGHT: 1, CAR_LR: 1, TWO_RIGHT: 2}.get(lr, 0)
+        pool = sorted((n for n in near if abs(n[0]) <= self.SIDE), key=lambda n: abs(n[0]))
+        side_cars, assigned = [], set()
+        for side, cnt in ((-1, want_left), (1, want_right)):
+            for _ in range(cnt):
+                if pool:
+                    d, i = pool.pop(0)
+                    assigned.add(i)
+                else:
+                    d = 0.0
+                side_cars.append((side, d))
+        rest = [(d, i) for d, i in near if i not in assigned]
+
+        def draw_car(x, d, color, outline=""):
+            y = cy - d * ppm
+            cv.create_rectangle(x - car_w / 2, y - car_l / 2, x + car_w / 2, y + car_l / 2, fill=color, outline=outline)
+
+        # auta przed/za
+        for d, _ in rest:
+            col = YELLOW if abs(d) <= self.WARN else "#6f727a"
+            draw_car(cx, d, col)
+        # auta obok
+        for side, d in side_cars:
+            draw_car(cx + side * lane, d, YELLOW, "#fff3a0")
+            bx = 4 * s if side < 0 else W - 10 * s
+            self.rect(bx, cy - car_l, bx + 6 * s, cy + car_l, YELLOW)
+        # nasze auto
+        draw_car(cx, 0, "#f2f2f2")
+        self.rect(cx - car_w / 2 + 3 * s, cy - car_l / 2 + 4 * s, cx + car_w / 2 - 3 * s, cy - car_l / 2 + 9 * s,
+                  "#555861")  # szyba
+
+        # odległość najbliższego auta przed/za
+        if rest:
+            d = min(rest, key=lambda n: abs(n[0]))[0]
+            self.text(cx + car_w / 2 + 6 * s, cy - d * ppm, f"{d:+.1f} m", self.f_tiny,
+                      YELLOW if abs(d) <= self.WARN else FG_DIM, "w")
+        if self.edit:
+            self.text(W / 2, 12 * s, "RADAR", self.f_tiny, EDIT, "center")
+        self.finish(W, H)
+
+
+# -------------------------------------------------------------------------- ZEGAR
+
+DNI = ["pon", "wt", "śr", "czw", "pt", "sob", "nd"]
+
+
+class ClockOverlay(OverlayWindow):
+    key = "clock"
+    title = "ZEGAR"
+    desc = "Aktualna godzina i czas do końca sesji"
+    every = 10
+
+    def default_position(self, sw, sh):
+        import overlays
+        return int(sw - 250 * overlays.DPI), 40
+
+    def update(self, snap: Snapshot):
+        s = self.s
+        W, H = int(210 * s), int(78 * s)
+        now = datetime.datetime.now()
+        cv = self.canvas
+        cv.delete("all")
+        self.rect(0, 0, W, H, BG)
+        self.rect(0, 0, 4 * s, H, EDIT if self.edit else ACCENT)
+        self.text(W / 2 + 2 * s, H * 0.40, now.strftime("%H:%M:%S"), self.f_big, FG, "center")
+        info = f"{DNI[now.weekday()]} {now:%d.%m}"
+        if snap.connected and snap.time_left is not None and 0 <= snap.time_left < 86400:
+            info += f"   ·   sesja {fmt_session_time(snap.time_left)}"
+        self.rect(4 * s, H - 22 * s, W, H, BG_HEADER)
+        self.text(W / 2 + 2 * s, H - 11 * s, info, self.f_tiny, FG_DIM, "center")
+        self.finish(W, H)
