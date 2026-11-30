@@ -192,7 +192,7 @@ class OverlayWindow:
 
     def __init__(self, root: tk.Tk, cfg: dict, on_change=None):
         self.cfg = cfg
-        self.on_change = on_change or (lambda: None)
+        self.on_change = on_change or (lambda **_: None)
         self.peers: list[OverlayWindow] = []
         self.ocfg = cfg.setdefault("overlays", {}).setdefault(self.key, {})
         self._root = root
@@ -388,8 +388,8 @@ class OverlayWindow:
             self._geom = None
 
     def _release(self, _e):
-        if self._drag:
-            self.on_change()
+        if self._drag or self._resize:
+            self.on_change(save_now=True)
         self._drag = None
         self._resize = None
 

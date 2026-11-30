@@ -30,9 +30,32 @@ if getattr(sys, "frozen", False):  # uruchomione jako .exe (PyInstaller)
     HERE = os.path.dirname(sys.executable)
 else:
     HERE = os.path.dirname(os.path.abspath(__file__))
-CFG_PATH = os.path.join(HERE, "config.json")
-overlays.LOG_PATH = os.path.join(HERE, "iRacingOverlay.log")
-HISTORY_PATH = os.path.join(HERE, "history.json")
+
+
+def _data_dir() -> str:
+    """Stały folder na ustawienia (%APPDATA%\\iRacingOverlay) - wspólny dla wszystkich wersji .exe,
+    niezależnie od tego, do którego folderu pobierzesz program."""
+    base = os.environ.get("APPDATA") if sys.platform.startswith("win") else os.path.expanduser("~/.config")
+    if not base:
+        return HERE
+    d = os.path.join(base, "iRacingOverlay")
+    try:
+        os.makedirs(d, exist_ok=True)
+        # jednorazowe przeniesienie ustawień ze starej lokalizacji (obok .exe)
+        import shutil
+        for name in ("config.json", "history.json"):
+            old, new = os.path.join(HERE, name), os.path.join(d, name)
+            if os.path.exists(old) and not os.path.exists(new):
+                shutil.copy2(old, new)
+        return d
+    except OSError:
+        return HERE
+
+
+DATA_DIR = _data_dir()
+CFG_PATH = os.path.join(DATA_DIR, "config.json")
+overlays.LOG_PATH = os.path.join(DATA_DIR, "iRacingOverlay.log")
+HISTORY_PATH = os.path.join(DATA_DIR, "history.json")
 
 VERSION = "3.0"
 
@@ -47,6 +70,7 @@ DEFAULT_CFG = {
     "opacity": 0.92,
     "radar_auto_hide": True,
     "hide_in_quali": True,
+    "autostart_layouts": False,
     "obs_enabled": True,
     "obs_port": 8186,
     "obs_lan": False,
@@ -73,10 +97,12 @@ def load_cfg() -> dict:
 
 def save_cfg(cfg: dict):
     try:
-        with open(CFG_PATH, "w", encoding="utf-8") as f:
+        tmp = CFG_PATH + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
+        os.replace(tmp, CFG_PATH)
     except OSError as e:
-        print("Nie udało się zapisać config.json:", e)
+        overlays.log_error("zapis config.json", e)
 
 
 class Hotkeys:
@@ -198,10 +224,15 @@ class App:
         self.set_edit(False)
         self.alive = True
         threading.Thread(target=self._worker, daemon=True).start()
+        if self.cfg.get("autostart_layouts"):
+            self.set_running(True)
         self.tick()
 
-    def mark_dirty(self):
+    def mark_dirty(self, save_now=False):
         self.dirty = True
+        if save_now:
+            save_cfg(self.cfg)
+            self.dirty = False
 
     # ----------------------------------------------------------------- źródło danych
     def _make_source(self):
@@ -606,6 +637,7 @@ class App:
         self._switch_row(st, "Standings: tylko moja klasa", "standings_only_my_class")
         self._switch_row(st, "Radar: pokazuj tylko gdy ktoś jest blisko", "radar_auto_hide")
         self._switch_row(st, "Ukryj Relative i Radar w kwalifikacjach", "hide_in_quali")
+        self._switch_row(st, "Uruchamiaj layouty od razu po starcie programu", "autostart_layouts")
         self._switch_row(st, "Tryb demo (symulowany wyścig)", "demo",
                          lambda: (self._make_source(), self._refresh_licenses()))
         tk.Frame(st, bg=P_CARD, height=10).pack()
@@ -631,7 +663,8 @@ class App:
         for tip in ("Ustaw iRacing w trybie okna bez ramki (borderless) - w pełnym ekranie overlaye są niewidoczne.",
                     "Kliknij Start Layouts, potem Edytuj i ułóż overlaye na ekranie. Pozycje zapisują się same.",
                     "Prognoza iRatingu liczona jest tylko w wyścigu, osobno dla każdej klasy.",
-                    "Problemy? Szczegóły błędów są w pliku iRacingOverlay.log obok programu."):
+                    f"Ustawienia, pozycje overlayów i historia: {DATA_DIR} - wspólne dla każdej wersji programu.",
+                    "Problemy? Szczegóły błędów są w pliku iRacingOverlay.log w tym samym folderze."):
             tk.Label(c2, text="•  " + tip, font=self.F(9), fg=P_FG, bg=P_CARD, anchor="w", justify="left",
                      wraplength=int(600 * self.d)).pack(fill="x", padx=14, pady=4)
         tk.Frame(c2, bg=P_CARD, height=6).pack()
@@ -791,10 +824,10 @@ class App:
         if self._ticks % 240 == 0 and not self.edit:
             for ov in self.overlays:
                 ov.keep_on_top()
+        if self.dirty and self._ticks % 20 == 0:  # zapis ~3x/s, gdy coś się zmieniło
+            save_cfg(self.cfg)
+            self.dirty = False
         if self._ticks % 120 == 0:
-            if self.dirty:
-                save_cfg(self.cfg)
-                self.dirty = False
             self.history.save()
 
         spent = (time.perf_counter() - t0) * 1000

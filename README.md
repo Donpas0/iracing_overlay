@@ -96,7 +96,7 @@ Pozycje i rozmiary zapisują się od razu do `config.json`.
 - włącz/wyłącz Relative i Standings, „tylko moja klasa”
 - rozmiar każdego overlaya osobno, przezroczystość, liczba wierszy
 
-W `config.json` możesz też zmienić `fps` (domyślnie 10 odświeżeń/s).
+Ustawienia, pozycje overlayów i historia wyścigów są w `%APPDATA%\iRacingOverlay` – wspólne dla każdej wersji .exe.
 
 ## Jak liczony jest iRating
 
