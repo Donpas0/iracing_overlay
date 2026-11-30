@@ -89,6 +89,50 @@ def _lighten(hex_color: str, k: float = 0.3) -> str:
     return f"#{r:02x}{g:02x}{b:02x}"
 
 
+def session_progress(snap: Snapshot) -> dict:
+    """Czas do końca, okrążenie X / Y i ile okrążeń zostało (dla wyścigów na czas - szacunek z tempa lidera)."""
+    import math
+    me = snap.player
+    tl = snap.time_left if snap.time_left is not None else -1
+    timed = 0 <= tl < 86400 * 2
+    time_txt = fmt_session_time(tl) if timed else "—"
+    lap_now = (me.lap + 1) if me else 0
+    total = snap.laps_total if snap.laps_total and 0 < snap.laps_total < 10000 else -1
+    leader = None
+    if me:
+        cls = [c for c in snap.cars.values() if c.class_id == me.class_id and c.class_pos > 0]
+        leader = min(cls, key=lambda c: c.class_pos, default=None)
+    left, final, approx = -1, False, False
+    if total > 0:
+        left = snap.laps_left if 0 <= snap.laps_left < 10000 else max(0, total - (leader.lap if leader else me.lap))
+    elif timed and snap.is_race:
+        pace = (leader.best if leader and leader.best > 0 else 0) or snap.class_lap_time.get(me.class_id if me else 0, 0)
+        if pace > 0:
+            frac = leader.pct if leader else 0.0
+            left = max(0, math.ceil(tl / pace + frac))  # okrążenia lidera do flagi (+ dokończenie bieżącego)
+            approx = True
+    if total > 0:
+        lap_txt = f"{min(lap_now, total)} / {total}"
+    elif left >= 0 and me:
+        lap_txt = f"{lap_now} / ~{lap_now - 1 + left + (0 if leader is None else max(0, me.lap - leader.lap))}"
+    else:
+        lap_txt = str(lap_now) if lap_now else "—"
+    if left == 0 or snap.session_state >= 5:
+        left_txt, final = "META", True
+    elif left == 1:
+        left_txt, final = ("~1 okr." if approx else "OSTATNIE"), True
+    elif left > 1:
+        left_txt = f"{'~' if approx else ''}{left} okr."
+    else:
+        left_txt = "—"
+    progress = None
+    if snap.time_total and snap.time_total > 0 and timed:
+        progress = max(0.0, min(1.0, 1 - tl / snap.time_total))
+    elif total > 0 and me:
+        progress = max(0.0, min(1.0, (lap_now - 1) / total))
+    return {"time": time_txt, "lap": lap_txt, "left": left_txt, "final": final, "progress": progress}
+
+
 def is_quali(session_type: str) -> bool:
     return "qual" in (session_type or "").lower()
 
@@ -413,6 +457,31 @@ class OverlayWindow:
             self.text(width - int(8 * self.s), h / 2, right, self.f_small, FG_DIM, "e")
         return h
 
+    def session_bar(self, y, width, snap: Snapshot, extra=()):
+        """Pasek pod tabelą: czas do końca, okrążenie X / Y, okrążeń do końca + dodatki (SOF, tor, iR)."""
+        s = self.s
+        info = session_progress(snap)
+        cells = [("POZOSTAŁO", info["time"], FG),
+                 ("OKRĄŻENIE", info["lap"], FG),
+                 ("DO KOŃCA", info["left"], YELLOW if info["final"] else FG)]
+        cells += list(extra)
+        h = int(self.row_h * 1.55)
+        self.rect(0, y, width, y + h, BG_HEADER)
+        self.rect(0, y, width, y + 1, "#26272d")
+        # pasek postępu sesji
+        if info["progress"] is not None:
+            self.rect(0, y + h - 3 * s, width, y + h, "#1d1e23")
+            self.rect(0, y + h - 3 * s, width * info["progress"], y + h, ACCENT)
+        n = len(cells)
+        cw = width / n
+        for i, (label, value, col) in enumerate(cells):
+            cx = cw * i + 12 * s
+            if i:
+                self.rect(cw * i, y + 7 * s, cw * i + 1, y + h - 9 * s, "#26272d")
+            self.text(cx, y + h * 0.33, label, self.f_tiny, FG_DIM)
+            self.text(cx, y + h * 0.68, value, self.f_mono, col)
+        return y + h
+
     def footer(self, y, width, items):
         h = int(self.row_h * 0.85)
         self.rect(0, y, width, y + h, BG_HEADER)
@@ -541,15 +610,10 @@ class RelativeOverlay(OverlayWindow):
             y += rh
 
         me = snap.player
-        items = [("SOF", str(snap.class_sof.get(me.class_id, "-")))]
-        if snap.laps_left >= 0:
-            items.append(("OKR", str(snap.laps_left)))
-        items.append(("CZAS", fmt_session_time(snap.time_left)))
-        if snap.track_temp is not None:
-            items.append(("TOR", f"{snap.track_temp:.0f}°C"))
+        extra = [("SOF", str(snap.class_sof.get(me.class_id, "-")), FG)]
         if me.ir_delta is not None:
-            items.append(("iR", fmt_delta_ir(me.ir_delta)[0]))
-        y = self.footer(y, width, items)
+            extra.append(("iR", *fmt_delta_ir(me.ir_delta)))
+        y = self.session_bar(y, width, snap, extra)
         self.finish(width, y)
 
 
@@ -681,14 +745,12 @@ class StandingsOverlay(OverlayWindow):
                 self.text(width - 8 * s, ym, gtxt, self.f_mono, FG, "e")
                 y += rh
 
-        items = []
-        if snap.laps_left >= 0:
-            items.append(("OKR", str(snap.laps_left)))
-        items.append(("CZAS", fmt_session_time(snap.time_left)))
-        if snap.track_temp is not None:
-            items.append(("TOR", f"{snap.track_temp:.0f}°C"))
         me = snap.player
+        extra = []
+        if snap.track_temp is not None:
+            extra.append(("TOR", f"{snap.track_temp:.0f}°C", FG))
         if me and me.ir_delta is not None:
-            items.append(("PROGNOZA iR", f"{me.irating} → {me.irating + int(round(me.ir_delta))}"))
-        y = self.footer(y, width, items)
+            d = int(round(me.ir_delta))
+            extra.append(("PROGNOZA iR", f"{me.irating} → {me.irating + d}", GREEN if d > 0 else (RED if d < 0 else FG)))
+        y = self.session_bar(y, width, snap, extra)
         self.finish(width, y)

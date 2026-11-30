@@ -55,7 +55,9 @@ class Snapshot:
     session_type: str = ""          # "Race", "Practice", "Qualify", ...
     is_race: bool = False
     time_left: float = -1.0
+    time_total: float = -1.0
     laps_left: int = -1
+    laps_total: int = -1
     track_temp: float | None = None
     track_name: str = ""
     player_idx: int = -1
@@ -246,6 +248,14 @@ class IRacingSource:
         self._player = di.get("DriverCarIdx", -1)
         snap.player_idx = di.get("DriverCarIdx", -1)
         snap.time_left = ir["SessionTimeRemain"] or -1
+        try:
+            snap.time_total = float(str(sess.get("SessionTime", "")).split()[0])
+        except (ValueError, IndexError):
+            snap.time_total = -1.0
+        try:
+            snap.laps_total = int(sess.get("SessionLaps"))
+        except (TypeError, ValueError):
+            snap.laps_total = -1
         laps = ir["SessionLapsRemainEx"]
         snap.laps_left = laps if laps is not None and laps < 10000 else -1
         snap.track_temp = ir["TrackTempCrew"]
@@ -407,7 +417,7 @@ class DemoSource:
     def read(self) -> Snapshot:
         t = time.time() - self.t0
         snap = Snapshot(connected=True, source=self.name, session_type="Race", is_race=True,
-                        time_left=max(0.0, 40 * 60 - t), track_temp=31.4,
+                        time_left=max(0.0, 40 * 60 - t), time_total=40 * 60.0, track_temp=31.4,
                         track_name="Circuit de Spa-Francorchamps", player_idx=self.player,
                         category="SportsCar", session_state=4, event_key=("demo", 0), incidents=2,
                         series="GT Sprint Series")
