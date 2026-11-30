@@ -159,6 +159,8 @@ class OverlayWindow:
         self.layer = LayeredWindow()
         self.pending = None
         self.last_img = None
+        self.frame = None      # ostatnia klatka dla OBS (bez ramki edycji)
+        self.frame_id = 0
         self._geom = None
         self.next_due = 0.0
 
@@ -420,15 +422,24 @@ class OverlayWindow:
 
     def finish(self, width, height, border=True, radius=None):
         width, height = max(1, int(width)), max(1, int(height))
+        r = self.radius * self.s if radius is None else radius
+        n_ops = len(self.canvas.ops)
         if self.edit and border:
             self.canvas.create_rectangle(1, 1, width - 1, height - 1, outline=EDIT, width=2, dash=(6, 3))
             g = max(14, int(16 * self.s))
             self.canvas.create_polygon(width, height - g, width, height, width - g, height, fill=EDIT)
-        r = self.radius * self.s if radius is None else radius
         img = self.canvas.render(width, height, radius=r)
+        frame = img
+        if len(self.canvas.ops) != n_ops:  # ramka edycji nie trafia do OBS
+            ops = self.canvas.ops
+            self.canvas.ops = ops[:n_ops]
+            frame = self.canvas.render(width, height, radius=r)
+            self.canvas.ops = ops
         with self.lock:
             self.w, self.h = width, height
             self.pending = img
+            self.frame = frame
+            self.frame_id += 1
 
     def draw_waiting(self, width, msg):
         self.canvas.delete("all")

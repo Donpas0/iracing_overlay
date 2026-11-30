@@ -23,6 +23,8 @@ from overlays import RelativeOverlay, StandingsOverlay, IS_WIN, lic_color
 from telemetry import DemoSource, Snapshot, FastData
 from widgets import InputsOverlay, RadarOverlay, ClockOverlay
 from history import History, CATEGORIES, demo_races, demo_licenses
+from obs import ObsServer
+import webbrowser
 
 if getattr(sys, "frozen", False):  # uruchomione jako .exe (PyInstaller)
     HERE = os.path.dirname(sys.executable)
@@ -44,6 +46,9 @@ PFS = "Segoe UI Semibold"
 DEFAULT_CFG = {
     "opacity": 0.92,
     "radar_auto_hide": True,
+    "obs_enabled": True,
+    "obs_port": 8186,
+    "obs_lan": False,
     "relative_rows": 3,
     "standings_rows": 12,
     "standings_only_my_class": False,
@@ -183,6 +188,11 @@ class App:
                          (StandingsOverlay, RelativeOverlay, InputsOverlay, RadarOverlay, ClockOverlay)]
         for ov in self.overlays:
             ov.peers = self.overlays
+        self.obs = ObsServer(lambda: self.overlays,
+                             lambda: (self.root.winfo_screenwidth(), self.root.winfo_screenheight()),
+                             int(self.cfg.get("obs_port", 8186)), bool(self.cfg.get("obs_lan")))
+        if self.cfg.get("obs_enabled", True):
+            self.obs.start()
         self._build_panel()
         self.set_edit(False)
         self.alive = True
@@ -254,6 +264,7 @@ class App:
         holder.pack(fill="both", expand=True, padx=22, pady=(4, 10))
         for key, label, icon, builder in (("overlays", "Overlaye", "◧", self._page_overlays),
                                           ("races", "Ostatnie wyścigi", "⚑", self._page_races),
+                                          ("obs", "OBS / Stream", "⦿", self._page_obs),
                                           ("settings", "Ustawienia", "⚙", self._page_settings),
                                           ("help", "Skróty i pomoc", "⌨", self._page_help)):
             page = tk.Frame(holder, bg=P_BG)
@@ -295,6 +306,75 @@ class App:
         self.pages[key].pack(fill="both", expand=True)
         for k in self.nav:
             self._nav_paint(k)
+
+    # -------------------------------------------------------------------- OBS
+    def _page_obs(self, page):
+        tk.Label(page, text="OBS / STREAM", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(
+            fill="x", pady=(0, 8))
+        c = self._card(page)
+        c.pack(fill="x")
+        self._switch_row(c, "Serwer dla OBS włączony", "obs_enabled", self._obs_restart)
+        self._switch_row(c, "Dostęp z sieci lokalnej (stream z drugiego komputera)", "obs_lan", self._obs_restart)
+        self.obs_status = tk.Label(c, font=self.F(9, True), bg=P_CARD, anchor="w")
+        self.obs_status.pack(fill="x", padx=14, pady=(2, 10))
+
+        tk.Label(page, text="ADRESY DO OBS  (Źródło → + → Przeglądarka)", font=self.F(9, True), fg=P_DIM,
+                 bg=P_BG, anchor="w").pack(fill="x", pady=(14, 8))
+        self.obs_rows = tk.Frame(page, bg=P_BG)
+        self.obs_rows.pack(fill="x")
+        tips = self._card(page)
+        tips.pack(fill="x", pady=(12, 0))
+        for tip in ("W OBS: Źródła → + → Przeglądarka (Browser) → wklej adres. Tło jest przezroczyste.",
+                    "„Wszystkie overlaye” ustaw na rozmiar swojego ekranu - overlaye będą tam, gdzie na ekranie.",
+                    "Pojedynczy overlay: ustaw szerokość/wysokość trochę większą niż overlay (np. 800×800).",
+                    "Overlaye idą do OBS nawet po „Ukryj” - możesz streamować z czystym ekranem."):
+            tk.Label(tips, text="•  " + tip, font=self.F(9), fg=P_FG, bg=P_CARD, anchor="w", justify="left",
+                     wraplength=int(640 * self.d)).pack(fill="x", padx=14, pady=3)
+        tk.Frame(tips, bg=P_CARD, height=6).pack()
+        self._fill_obs()
+
+    def _fill_obs(self):
+        for w in self.obs_rows.winfo_children():
+            w.destroy()
+        if self.obs.running:
+            host = "w sieci lokalnej i na tym PC" if self.cfg.get("obs_lan") else "tylko na tym PC"
+            self.obs_status.config(text=f"●  Działa na porcie {self.obs.port} ({host})", fg="#3ddc84")
+        else:
+            self.obs_status.config(text="○  Wyłączony" + (f" - {self.obs.error}" if self.obs.error else ""),
+                                   fg=P_DIM)
+            return
+        sw, sh = self.root.winfo_screenwidth(), self.root.winfo_screenheight()
+        rows = [("Wszystkie overlaye", "stream", f"{sw}×{sh}")] + \
+               [(o.title.title() if o.key != "clock" else "Zegar", "overlay/" + o.key, "") for o in self.overlays]
+        for name, path, size in rows:
+            row = self._card(self.obs_rows)
+            row.pack(fill="x", pady=(0, 6))
+            tk.Label(row, text=name, font=self.F(10, True), fg=P_FG, bg=P_CARD, width=18, anchor="w").pack(
+                side="left", padx=(14, 6), pady=8)
+            url = self.obs.url(path)
+            tk.Label(row, text=url, font=("Consolas", 10), fg="#c9c9d1", bg=P_CARD, anchor="w").pack(
+                side="left")
+            if size:
+                tk.Label(row, text=size, font=self.F(8), fg=P_DIM, bg=P_CARD).pack(side="left", padx=8)
+            for label, cmd in (("Otwórz", lambda u=url: webbrowser.open(u)),
+                               ("Kopiuj", lambda u=url: self._copy(u))):
+                b = tk.Label(row, text=label, font=self.F(9, True), fg=P_FG, bg=P_LINE, padx=10, pady=4,
+                             cursor="hand2")
+                b.pack(side="right", padx=(0, 10))
+                b.bind("<Button-1>", lambda _e, cmd=cmd: cmd())
+
+    def _copy(self, text):
+        self.root.clipboard_clear()
+        self.root.clipboard_append(text)
+        self.obs_status.config(text=f"✓  Skopiowano: {text}", fg="#3ddc84")
+
+    def _obs_restart(self):
+        self.obs.lan = bool(self.cfg.get("obs_lan"))
+        if self.cfg.get("obs_enabled", True):
+            self.obs.start()
+        else:
+            self.obs.stop()
+        self._fill_obs()
 
     # ------------------------------------------------------------------ licencje
     def _build_licenses(self, parent):
@@ -661,7 +741,7 @@ class App:
                     self.preview_snap = self.preview.read()
                 next_read = now + (0.1 if snap.connected or self.edit else 1.0)
 
-            if self.running and not self.hidden:
+            if (self.running and not self.hidden) or self.obs.active():
                 draw = self.snap if (self.snap.connected or not self.edit) else self.preview_snap
                 for ov in self.overlays:
                     if ov.fast or not ov.ocfg["visible"] or now < ov.next_due:
@@ -680,7 +760,7 @@ class App:
                 self.set_hidden(not self.hidden)
 
         active = self.running and not self.hidden
-        if active:
+        if active or self.obs.active():
             preview = self.edit and not self.snap.connected
             fast = None
             for ov in self.overlays:
@@ -695,7 +775,7 @@ class App:
                             fast = FastData()
                     ov.safe_update(fast)
             for ov in self.overlays:
-                if ov.ocfg["visible"]:
+                if ov.ocfg["visible"] and active:
                     try:
                         ov.present()
                     except Exception as e:
@@ -715,7 +795,8 @@ class App:
             self.history.save()
 
         spent = (time.perf_counter() - t0) * 1000
-        self.root.after(max(1, int((16 if active else 60) - spent)), self.tick)
+        fast_loop = active or self.obs.active()
+        self.root.after(max(1, int((16 if fast_loop else 60) - spent)), self.tick)
 
     def _update_status(self, snap):
         self._refresh_licenses()
@@ -751,6 +832,7 @@ class App:
 
     def quit(self):
         self.alive = False
+        self.obs.stop()
         save_cfg(self.cfg)
         self.history.save()
         if self.source and self.source is not self.preview:

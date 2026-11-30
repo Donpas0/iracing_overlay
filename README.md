@@ -63,6 +63,16 @@ Masz Pythona? `build_exe.bat` zbuduje ten sam plik lokalnie w `dist\`.
 Overlaye nie są widoczne w trybie **pełnoekranowym (exclusive fullscreen)**.
 W iRacingu ustaw **Windowed / Borderless** (w grze: Options → Graphics, albo `app.ini` → `[Graphics] fullScreen=0`, `borderless=1`).
 
+## OBS (stream / nagrywanie)
+
+W panelu: zakładka **OBS / Stream**. W OBS dodaj **Źródło → + → Przeglądarka** i wklej adres:
+- `http://localhost:8186/stream` – wszystkie overlaye w jednym źródle, w tych miejscach co na ekranie
+  (ustaw szerokość/wysokość źródła na rozdzielczość ekranu),
+- `http://localhost:8186/overlay/standings` (oraz `relative`, `inputs`, `radar`, `clock`) – pojedynczy overlay.
+
+Tło jest przezroczyste. Overlaye trafiają do OBS także po „Ukryj”, więc możesz streamować z czystym ekranem.
+Opcja „Dostęp z sieci lokalnej” pozwala użyć adresu z drugiego komputera (zamiast `localhost` wpisz IP tego PC).
+
 ## Start Layouts
 
 Jak w RaceLab: po uruchomieniu aplikacji kliknij **▶ Start Layouts** na dolnym pasku panelu, a overlaye pojawią się nad iRacingiem.
