@@ -90,6 +90,9 @@ class FastData:
     left_right: int = 0       # iRacing CarLeftRight (0 off, 1 clear, 2 L, 3 R, 4 LR, 5 2xL, 6 2xR)
     near: list = field(default_factory=list)  # [(odległość_m, idx)], + = przed nami
     on_track: bool = False
+    delta: float = 0.0        # live delta to the reference lap [s], - = faster
+    delta_ok: bool = False
+    delta_rate: float = 0.0   # d(delta)/dt: < 0 = gaining right now
     session_type: str = ""    # uzupełniane z ostatniego Snapshot (np. do ukrywania radaru w kwalifikacjach)
 
 
@@ -389,6 +392,11 @@ class IRacingSource:
         f.rpm = float(g("RPM", 0.0))
         f.left_right = int(g("CarLeftRight", 0))
         f.on_track = bool(g("IsOnTrack", False))
+        ref = {"session": "LapDeltaToSessionBestLap", "optimal": "LapDeltaToOptimalLap"}.get(
+            getattr(self, "delta_ref", "best"), "LapDeltaToBestLap")
+        f.delta = float(g(ref, 0.0))
+        f.delta_ok = bool(g(ref + "_OK", False))
+        f.delta_rate = float(g(ref + "_DD", 0.0))
         if f.on_track:
             f.near = _near_cars(self._player, g("CarIdxLapDistPct", []) or [], g("CarIdxOnPitRoad", []) or [],
                                 g("CarIdxTrackSurface", []) or [], self._track_len)
@@ -488,6 +496,9 @@ class DemoSource:
         f.gear = 2 if ph < 4 else (3 if ph < 7 else 4)
         f.speed = (120 - 60 * f.brake + 40 * f.throttle) / 3.6
         f.rpm = 5200 + 2000 * f.throttle
+        f.delta = 0.45 * math.sin(t / 9.0) - 0.1
+        f.delta_rate = 0.05 * math.cos(t / 9.0)
+        f.delta_ok = True
         # radar: auto, które dojeżdża z tyłu, jedzie obok i wychodzi przed nas
         d = 14.0 * math.sin(t / 3.0)
         f.near = [(d, 99)]

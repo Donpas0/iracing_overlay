@@ -74,6 +74,8 @@ DEFAULT_CFG = {
     "hide_in_quali": True,
     "autostart_layouts": False,
     "record_telemetry": True,
+    "inputs_delta": True,
+    "delta_ref": "best",
     "obs_enabled": True,
     "obs_port": 8186,
     "obs_lan": False,
@@ -207,6 +209,7 @@ class App:
         self.preview = DemoSource()
         self.iracing_error = None
         self._make_source()
+        self._apply_delta_ref()
         self.hotkeys = Hotkeys()
         self._ticks = 0
         self.snap = Snapshot()
@@ -252,6 +255,7 @@ class App:
         try:
             from telemetry import IRacingSource
             self.source = IRacingSource()
+            self.source.delta_ref = self.cfg.get("delta_ref", "best")
             self.iracing_error = None
         except ImportError:
             self.source = None
@@ -665,6 +669,10 @@ class App:
         self._switch_row(st, "Hide Relative and Radar in qualifying", "hide_in_quali")
         self._switch_row(st, "Start layouts automatically when the app opens", "autostart_layouts")
         self._switch_row(st, "Record telemetry for the Telemetry tab", "record_telemetry")
+        self._switch_row(st, "Inputs: show live delta bar", "inputs_delta")
+        self._choice_row(st, "Delta reference", "delta_ref",
+                         [("best", "My best lap (session)"), ("session", "Session best lap"),
+                          ("optimal", "My optimal lap (best sectors)")], self._apply_delta_ref)
         self._switch_row(st, "Demo mode (simulated race)", "demo",
                          lambda: (self._make_source(), self._refresh_licenses()))
         tk.Frame(st, bg=P_CARD, height=10).pack()
@@ -713,6 +721,32 @@ class App:
             if after:
                 after()
         Switch(row, bool(self.cfg.get(key)), changed, P_CARD, self.d).pack(side="right")
+
+    def _choice_row(self, parent, label, key, options, after=None):
+        row = tk.Frame(parent, bg=P_CARD)
+        row.pack(fill="x", padx=14, pady=5)
+        tk.Label(row, text=label, font=self.F(10), fg=P_FG, bg=P_CARD).pack(side="left")
+        names = dict(options)
+        var = tk.StringVar(value=names.get(self.cfg.get(key), options[0][1]))
+
+        def pick(k):
+            var.set(names[k])
+            self._set(key, k)
+            if after:
+                after()
+        m = tk.OptionMenu(row, var, *[n for _, n in options])
+        menu = m["menu"]
+        menu.delete(0, "end")
+        for k, n in options:
+            menu.add_command(label=n, command=lambda k=k: pick(k))
+        m.config(bg=P_LINE, fg=P_FG, activebackground="#3a3a42", activeforeground=P_FG, highlightthickness=0,
+                 relief="flat", font=self.F(9, True), bd=0)
+        menu.config(bg=P_CARD, fg=P_FG, activebackground=P_RED)
+        m.pack(side="right")
+
+    def _apply_delta_ref(self):
+        if self.source is not None:
+            self.source.delta_ref = self.cfg.get("delta_ref", "best")
 
     def _spin(self, parent, label, key, lo, hi):
         row = tk.Frame(parent, bg=P_CARD)

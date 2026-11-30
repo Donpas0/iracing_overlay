@@ -41,7 +41,10 @@ class InputsOverlay(OverlayWindow):
 
     def update(self, f: FastData):
         s = self.s
-        H = int(96 * s)
+        show_delta = self.cfg.get("inputs_delta", True)
+        H0 = int(96 * s)
+        DH = int(30 * s) if show_delta else 0
+        H = H0 + DH
         gw = 250 * s
         bar_w, bar_gap = 15 * s, 6 * s
         wheel_d = 70 * s
@@ -55,6 +58,9 @@ class InputsOverlay(OverlayWindow):
         cv.delete("all")
         self.rect(0, 0, width, H, BG)
         self.rect(0, 0, 4 * s, H, EDIT if self.edit else ACCENT)
+        if DH:
+            self.delta_bar(f, H0, width, DH)
+        H = H0
 
         # --- wykres
         x0, y0, y1 = 14 * s, 10 * s, H - 10 * s
@@ -111,7 +117,41 @@ class InputsOverlay(OverlayWindow):
         gear = "R" if f.gear < 0 else ("N" if f.gear == 0 else str(f.gear))
         self.text(x + 35 * s, H / 2 - 10 * s, gear, self.f_big, FG, "center")
         self.text(x + 35 * s, H / 2 + 20 * s, f"{f.speed * 3.6:.0f} km/h", self.f_small, FG_DIM, "center")
-        self.finish(width, H)
+        self.finish(width, H + DH)
+
+    REF_LABEL = {"best": "Δ BEST", "session": "Δ SESSION", "optimal": "Δ OPTIMAL"}
+
+    def delta_bar(self, f: FastData, y, width, h):
+        """Live delta strip: green bar to the left = gaining, red bar to the right = losing."""
+        s = self.s
+        self.rect(4 * s, y, width, y + h, BG_HEADER)
+        self.rect(4 * s, y, width, y + 1, "#26272d")
+        label = self.REF_LABEL.get(self.cfg.get("delta_ref", "best"), "Δ BEST")
+        self.text(14 * s, y + h / 2, label, self.f_tiny, FG_DIM)
+        lw = 86 * s
+        tx0, tx1 = 14 * s + lw, width - 96 * s       # bar track
+        cx = (tx0 + tx1) / 2
+        ym, bh = y + h / 2, 10 * s
+        self.rrect(tx0, ym - bh / 2, tx1, ym + bh / 2, "#1b1c21", 4 * s)
+        rng = 1.0  # seconds at full bar
+        if f.delta_ok:
+            v = max(-rng, min(rng, f.delta))
+            half = (tx1 - tx0) / 2
+            if v < 0:
+                self.rrect(cx + v / rng * half, ym - bh / 2, cx, ym + bh / 2, C_THROTTLE, 4 * s)
+            elif v > 0:
+                self.rrect(cx, ym - bh / 2, cx + v / rng * half, ym + bh / 2, C_BRAKE, 4 * s)
+        self.rect(cx - 1 * s, ym - bh / 2 - 3 * s, cx + 1 * s, ym + bh / 2 + 3 * s, "#e8e8ec")
+        if f.delta_ok:
+            col = C_THROTTLE if f.delta < 0 else (C_BRAKE if f.delta > 0 else FG)
+            txt = f"{f.delta:+.3f}"
+            trend = "▼" if f.delta_rate < -0.005 else ("▲" if f.delta_rate > 0.005 else "")
+        else:
+            col, txt, trend = FG_DIM, "--.---", ""
+        self.text(width - 30 * s, y + h / 2, txt, self.f_mono, col, "e")
+        if trend:
+            self.text(width - 12 * s, y + h / 2, trend, self.f_tiny,
+                      C_THROTTLE if trend == "▼" else C_BRAKE, "e")
 
 
 # -------------------------------------------------------------------------- RADAR

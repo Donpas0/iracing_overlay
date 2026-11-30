@@ -10,7 +10,7 @@ RaceLab-style overlays for iRacing: Standings, Relative, Inputs, Radar and Clock
 
 Both have a session bar: **time left**, **lap X / Y**, **laps left** (estimated from the leader's pace in timed races), SOF / track temp / iR prediction and a progress line.
 
-**Inputs** – throttle, brake and clutch trace (~5 s), bars in %, steering wheel rotating with your input and its angle in degrees, gear and speed. Up to 60 fps.
+**Inputs** – throttle, brake and clutch trace (~5 s), bars in %, steering wheel rotating with your input and its angle in degrees, gear and speed, plus a live delta bar (green = gaining, red = losing) against your best lap, the session best or your optimal lap (Settings). Up to 60 fps.
 
 **Radar** – your car in the middle, cars ahead/behind within 16 m and cars alongside (from the iRacing spotter). A car closer than 8 m or alongside lights up **yellow**. Transparent background, shows only when someone is close (optional). Up to 60 fps.
 
