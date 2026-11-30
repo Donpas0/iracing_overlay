@@ -13,10 +13,12 @@ import tkinter.font as tkfont
 from telemetry import Snapshot, lic_color, relative_rows
 
 TRANSPARENT = "#010203"
-BG = "#141518"
-BG_ALT = "#1b1c20"
-BG_PLAYER = "#2b3a55"
-BG_HEADER = "#0c0d0f"
+BG = "#15161a"
+BG_ALT = "#1b1c21"
+BG_PLAYER = "#4a4224"     # podświetlenie gracza (jak w RaceLab)
+BG_HEADER = "#0b0b0d"
+SEP = "#0e0f12"           # cienka linia między wierszami
+POS_BG = "#0f1013"
 FG = "#f2f2f2"
 FG_DIM = "#9a9ca3"
 GREEN = "#3ddc84"
@@ -28,8 +30,20 @@ PIT_BG = "#e8c400"
 EDIT = "#00d1ff"          # kolor trybu edycji
 
 IS_WIN = sys.platform.startswith("win")
-UI_FONT = "Segoe UI" if IS_WIN else "DejaVu Sans"
-MONO_FONT = "Consolas" if IS_WIN else "DejaVu Sans Mono"
+DPI = 1.0  # ustawiane przez main.py (skalowanie ekranu Windows, np. 1.25 / 1.5)
+NAME_FONT = ("Segoe UI Semibold", "normal") if IS_WIN else ("DejaVu Sans", "bold")
+NUM_FONTS = ["Bahnschrift SemiBold", "Bahnschrift", "Segoe UI Semibold"]
+
+
+def _num_font_family():
+    try:
+        fams = set(tkfont.families())
+    except Exception:
+        fams = set()
+    for f in NUM_FONTS:
+        if f in fams:
+            return f, "normal"
+    return ("Segoe UI", "bold") if IS_WIN else ("DejaVu Sans", "bold")
 
 
 # ------------------------------------------------------------------ formatowanie
@@ -190,12 +204,16 @@ class OverlayWindow:
 
     # -- styl / skala
     def apply_style(self):
-        s = float(self.ocfg.get("scale", 1.0))
+        # wszystko w pikselach * skala * DPI -> ostre na ekranach 125%/150%
+        s = float(self.ocfg.get("scale", 1.0)) * DPI
         self.s = s
-        self.row_h = int(26 * s)
-        self.f_main = tkfont.Font(family=UI_FONT, size=max(6, int(round(10 * s))), weight="bold")
-        self.f_small = tkfont.Font(family=UI_FONT, size=max(5, int(round(8 * s))), weight="bold")
-        self.f_mono = tkfont.Font(family=MONO_FONT, size=max(6, int(round(10 * s))), weight="bold")
+        self.row_h = int(round(28 * s))
+        num_fam, num_w = _num_font_family()
+        px = lambda v: -max(7, int(round(v * s)))  # ujemny rozmiar = piksele w Tk
+        self.f_main = tkfont.Font(family=NAME_FONT[0], size=px(14), weight=NAME_FONT[1])
+        self.f_small = tkfont.Font(family=num_fam, size=px(11.5), weight=num_w)
+        self.f_mono = tkfont.Font(family=num_fam, size=px(14), weight=num_w)
+        self.f_pos = tkfont.Font(family=num_fam, size=px(15), weight=num_w)
         self.win.attributes("-alpha", float(self.cfg.get("opacity", 0.92)))
 
     def set_scale(self, v: float):
@@ -310,10 +328,24 @@ class OverlayWindow:
         self.canvas.create_text(x, y, text=txt, font=font or self.f_main, fill=fill, anchor=anchor)
 
     def rect(self, x1, y1, x2, y2, fill):
-        self.canvas.create_rectangle(x1, y1, x2, y2, fill=fill, outline="")
+        self.canvas.create_rectangle(int(x1), int(y1), int(x2), int(y2), fill=fill, outline="")
+
+    def row_bg(self, y, width, bg, player=False):
+        """Tło wiersza + separator; gracz dostaje jasny pasek z lewej."""
+        rh = self.row_h
+        self.rect(0, y, width, y + rh, bg)
+        self.rect(0, y + rh - 1, width, y + rh, SEP)
+        if player:
+            self.rect(width - 3 * self.s, y, width, y + rh - 1, "#e8c400")
+
+    def pos_box(self, x, y, w, txt, class_color):
+        rh = self.row_h
+        self.rect(x, y, x + w, y + rh - 1, POS_BG)
+        self.rect(x, y, x + 3 * self.s, y + rh - 1, class_color)
+        self.text(x + w / 2 + 1.5 * self.s, y + rh / 2, txt, self.f_pos, FG, "center")
 
     def badge(self, x, y_mid, w, txt, bg, fg="#ffffff"):
-        h = int(self.row_h * 0.66)
+        h = int(self.row_h * 0.64)
         self.rect(x, y_mid - h // 2, x + w, y_mid + h // 2, bg)
         self.text(x + w / 2, y_mid, txt, self.f_small, fg, "center")
 
@@ -334,10 +366,10 @@ class OverlayWindow:
         self.text(x + w - lw / 2, y_mid, letter, self.f_small, "#ffffff", "center")
 
     def header(self, width, left, right=""):
-        h = int(self.row_h * 0.95)
+        h = int(self.row_h * 1.05)
         self.rect(0, 0, width, h, BG_HEADER)
-        self.rect(0, h - 2, width, h, EDIT if self.edit else "#e10600")
-        self.text(int(8 * self.s), h / 2, left, self.f_main, FG)
+        self.rect(0, h - max(2, int(2 * self.s)), width, h, EDIT if self.edit else "#e10600")
+        self.text(int(10 * self.s), h / 2, left, self.f_mono, FG)
         if self.edit:
             right = f"✥ przeciągnij   ⤡ róg / kółko = rozmiar   {int(self.ocfg['scale'] * 100)}%"
             self.text(width - int(8 * self.s), h / 2, right, self.f_small, EDIT, "e")
@@ -399,7 +431,7 @@ class RelativeOverlay(OverlayWindow):
         s = self.s
         rows_each = int(self.cfg.get("relative_rows", 3))
         # kolumny: poz | nr | nazwa | licencja | iR | ΔiR | luka
-        c_pos, c_num, c_name = 34 * s, 40 * s, 170 * s
+        c_pos, c_num, c_name = 38 * s, 44 * s, 180 * s
         c_lic, c_ir, c_dir, c_gap = 46 * s, 44 * s, 40 * s, 58 * s
         width = int(c_pos + c_num + c_name + c_lic + c_ir + c_dir + c_gap + 10 * s)
 
@@ -415,7 +447,7 @@ class RelativeOverlay(OverlayWindow):
         rh = self.row_h
         for i, (c, gap, lap_state) in enumerate(rows):
             bg = BG_PLAYER if c.is_player else (BG if i % 2 == 0 else BG_ALT)
-            self.rect(0, y, width, y + rh, bg)
+            self.row_bg(y, width, bg, c.is_player)
             ym = y + rh / 2
             name_fg = FG
             if lap_state > 0:
@@ -427,8 +459,7 @@ class RelativeOverlay(OverlayWindow):
 
             x = 0
             # pasek koloru klasy + pozycja w klasie
-            self.rect(x, y, x + 4 * s, y + rh, c.class_color)
-            self.text(x + c_pos / 2 + 2 * s, ym, str(c.class_pos or "-"), self.f_main, FG, "center")
+            self.pos_box(x, y, c_pos - 2 * s, str(c.class_pos or "-"), c.class_color)
             x += c_pos
             self.badge(x + 2 * s, ym, c_num - 6 * s, f"#{c.number}", "#2e3036")
             x += c_num
@@ -483,9 +514,9 @@ class StandingsOverlay(OverlayWindow):
 
     def update(self, snap: Snapshot):
         s = self.s
-        c_pos, c_gain, c_num, c_name = 32 * s, 30 * s, 40 * s, 170 * s
+        c_pos, c_gain, c_num, c_name = 38 * s, 32 * s, 44 * s, 180 * s
         c_lic, c_ir, c_dir = 46 * s, 44 * s, 40 * s
-        c_last, c_best, c_gap = 72 * s, 72 * s, 66 * s
+        c_last, c_best, c_gap = 80 * s, 80 * s, 70 * s
         width = int(c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last + c_best + c_gap + 8 * s)
 
         if not snap.connected or not snap.cars:
@@ -529,11 +560,10 @@ class StandingsOverlay(OverlayWindow):
                     y += 3 * s
                 prev_pos = c.class_pos
                 bg = BG_PLAYER if c.is_player else (BG if i % 2 == 0 else BG_ALT)
-                self.rect(0, y, width, y + rh, bg)
+                self.row_bg(y, width, bg, c.is_player)
                 ym = y + rh / 2
                 x = 0
-                self.rect(x, y, x + 4 * s, y + rh, c.class_color)
-                self.text(x + c_pos / 2 + 2 * s, ym, str(c.class_pos), self.f_main, FG, "center")
+                self.pos_box(x, y, c_pos - 2 * s, str(c.class_pos), c.class_color)
                 x += c_pos
                 # pozycje zyskane/stracone
                 if snap.is_race and c.start_pos:
@@ -548,9 +578,12 @@ class StandingsOverlay(OverlayWindow):
                 self.badge(x + 2 * s, ym, c_num - 6 * s, f"#{c.number}", "#2e3036")
                 x += c_num
                 name = trim(c.name, 22)
-                self.text(x + 4 * s, ym, name, self.f_main, FG_DIM if c.on_pit else FG)
+                away = c.on_pit or not c.in_world
+                self.text(x + 4 * s, ym, name, self.f_main, FG_DIM if away else FG)
                 if c.on_pit:
                     self.badge(x + 10 * s + self.f_main.measure(name), ym, 30 * s, "PIT", PIT_BG, "#000000")
+                elif not c.in_world:
+                    self.badge(x + 10 * s + self.f_main.measure(name), ym, 36 * s, "GAR", "#3a3c42", "#cfcfcf")
                 x += c_name
                 self.lic_badge(x, ym, c_lic - 6 * s, c.lic)
                 x += c_lic

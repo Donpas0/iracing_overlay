@@ -88,7 +88,7 @@ def finalize(snap: Snapshot) -> Snapshot:
 
     for cid, cars in by_class.items():
         # jeśli sim nie podał pozycji w klasie - sortuj po pozycji/dystansie/okrążeniu
-        if not all(c.class_pos > 0 for c in cars):
+        if not snap.is_race or not all(c.class_pos > 0 for c in cars):
             if snap.is_race:
                 cars.sort(key=lambda c: (c.pos if c.pos > 0 else 999, -c.dist))
             else:
@@ -141,6 +141,8 @@ class IRacingSource:
         self.started = False
         self._start_positions: dict[int, int] = {}
         self._session_key = None
+        self._best: dict[int, float] = {}   # pamięć czasów - nie znikają po zjeździe do pitu/garażu
+        self._last: dict[int, float] = {}
 
     def _ensure(self) -> bool:
         if self.started and not (self.ir.is_initialized and self.ir.is_connected):
@@ -190,9 +192,20 @@ class IRacingSource:
         surf = ir["CarIdxTrackSurface"] or []
 
         # pozycje z wyników sesji (practice/quali albo gdy live pozycje są 0)
-        res_pos = {}
+        # reset pamięci przy nowej sesji
+        key = (wi.get("SessionID"), wi.get("SubSessionID"), snum)
+        if key != self._session_key:
+            self._session_key = key
+            self._best, self._last = {}, {}
+            self._start_positions = {}
+            qual = (ir["QualifyResultsInfo"] or {}).get("Results") or []
+            for r in qual:
+                self._start_positions[r.get("CarIdx")] = r.get("ClassPosition", -1) + 1
+
+        res_pos, res = {}, {}
         for r in sess.get("ResultsPositions") or []:
             res_pos[r.get("CarIdx")] = (r.get("Position", 0), r.get("ClassPosition", -1) + 1)
+            res[r.get("CarIdx")] = r
 
         class_colors = {}
         for d in di.get("Drivers") or []:
@@ -230,18 +243,22 @@ class IRacingSource:
             )
             if c.pos <= 0 and idx in res_pos:
                 c.pos, c.class_pos = res_pos[idx]
+            # czasy: telemetria daje -1 gdy auto jest w garażu -> bierz z wyników sesji / pamięci
+            r = res.get(idx) or {}
+            for t_ in (r.get("FastestTime", -1) or -1, self._best.get(idx, -1)):
+                if t_ and t_ > 0 and (c.best <= 0 or t_ < c.best):
+                    c.best = float(t_)
+            if c.best > 0:
+                self._best[idx] = c.best
+            if c.last <= 0:
+                c.last = float(r.get("LastTime", -1) or -1)
+                if c.last <= 0:
+                    c.last = self._last.get(idx, -1.0)
+            if c.last > 0:
+                self._last[idx] = c.last
             if snap.is_race:
                 c.gap = float(g(f2, 0.0))
             snap.cars[idx] = c
-
-        # pozycje startowe: zapamiętaj pierwsze sensowne pozycje w wyścigu
-        key = (wi.get("SessionID"), wi.get("SubSessionID"), snum)
-        if key != self._session_key:
-            self._session_key = key
-            self._start_positions = {}
-            qual = (ir["QualifyResultsInfo"] or {}).get("Results") or []
-            for r in qual:
-                self._start_positions[r.get("CarIdx")] = r.get("ClassPosition", -1) + 1
 
         finalize(snap)
 

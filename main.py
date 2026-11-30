@@ -89,8 +89,30 @@ class Hotkeys:
         return fired
 
 
+def enable_dpi_awareness() -> float:
+    """Bez tego Windows rozciąga okno jak bitmapę przy skalowaniu 125/150% -> rozmyte/pikselowate."""
+    if not IS_WIN:
+        return 1.0
+    import ctypes
+    try:
+        ctypes.windll.shcore.SetProcessDpiAwareness(2)  # per-monitor
+    except Exception:
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
+    try:
+        hdc = ctypes.windll.user32.GetDC(0)
+        dpi = ctypes.windll.gdi32.GetDeviceCaps(hdc, 88)  # LOGPIXELSX
+        ctypes.windll.user32.ReleaseDC(0, hdc)
+        return max(1.0, dpi / 96.0)
+    except Exception:
+        return 1.0
+
+
 class App:
     def __init__(self, demo: bool):
+        overlays.DPI = enable_dpi_awareness()
         self.cfg = load_cfg()
         if demo:
             self.cfg["demo"] = True
@@ -143,11 +165,12 @@ class App:
     def _build_panel(self):
         r = self.root
         r.configure(bg=P_BG)
-        r.geometry("540x760")
+        d = overlays.DPI
+        r.geometry(f"{int(560 * d)}x{int(780 * d)}")
         F = lambda size, w="normal": (PF, size, w)
 
         # nagłówek
-        top = tk.Frame(r, bg=P_TOP, height=64)
+        top = tk.Frame(r, bg=P_TOP, height=int(64 * d))
         top.pack(fill="x")
         top.pack_propagate(False)
         tk.Frame(top, bg=P_RED, width=6).pack(side="left", fill="y")
@@ -217,7 +240,7 @@ class App:
         tk.Frame(st, bg=P_CARD, height=6).pack()
 
         # dolny pasek jak w RaceLab: licznik | kłódki | akcje
-        bar = tk.Frame(r, bg=P_TOP, height=52)
+        bar = tk.Frame(r, bg=P_TOP, height=int(54 * d))
         bar.pack(fill="x", side="bottom")
         bar.pack_propagate(False)
         tk.Frame(r, bg=P_LINE, height=1).pack(fill="x", side="bottom")
