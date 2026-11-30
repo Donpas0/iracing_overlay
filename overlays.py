@@ -78,11 +78,26 @@ def short_lic(lic: str) -> str:
     return lic
 
 
+def _lighten(hex_color: str, k: float = 0.3) -> str:
+    r, g, b = (int(hex_color[i:i + 2], 16) for i in (1, 3, 5))
+    r, g, b = (int(v + (255 - v) * k) for v in (r, g, b))
+    return f"#{r:02x}{g:02x}{b:02x}"
+
+
 def trim(name: str, n: int) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
 # ---------------------------------------------------------------- Windows: klik-przez
+
+def _hwnd(win: tk.Toplevel) -> int:
+    """Uchwyt okna najwyższego poziomu (ramka Tk), nie wewnętrznego widgetu."""
+    try:
+        return int(win.wm_frame(), 16)
+    except Exception:
+        import ctypes
+        return ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
+
 
 def set_click_through(win: tk.Toplevel, enabled: bool):
     if not IS_WIN:
@@ -94,17 +109,33 @@ def set_click_through(win: tk.Toplevel, enabled: bool):
         WS_EX_LAYERED = 0x00080000
         WS_EX_TRANSPARENT = 0x00000020
         WS_EX_TOOLWINDOW = 0x00000080
-        WS_EX_NOACTIVATE = 0x08000000
-        hwnd = user32.GetParent(win.winfo_id()) or win.winfo_id()
+        win.update_idletasks()
+        hwnd = _hwnd(win)
         style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        style |= WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE
-        if enabled:
+        # Tk sam robi okno "layered" (alpha + transparentcolor). Nie dokładamy tej flagi
+        # sami - layered bez SetLayeredWindowAttributes jest niewidoczne.
+        style |= WS_EX_TOOLWINDOW
+        if enabled and (style & WS_EX_LAYERED):
             style |= WS_EX_TRANSPARENT
         else:
             style &= ~WS_EX_TRANSPARENT
         user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
     except Exception as e:  # pragma: no cover
-        print("click-through error:", e)
+        log_error("click-through", e)
+
+
+LOG_PATH = None
+
+
+def log_error(where: str, e: BaseException):
+    import traceback, datetime
+    msg = f"[{datetime.datetime.now():%H:%M:%S}] {where}: {e!r}\n{traceback.format_exc()}\n"
+    if LOG_PATH:
+        try:
+            with open(LOG_PATH, "a", encoding="utf-8") as f:
+                f.write(msg)
+        except OSError:
+            pass
 
 
 # ---------------------------------------------------------------------- baza okna
@@ -151,8 +182,10 @@ class OverlayWindow:
 
         self.edit = False
         self.hidden_all = False
+        self.running = False
         self.scale_var = None  # podpinane przez panel
         self.apply_style()
+        self.draw_waiting(420, "Uruchamianie…")
         self.set_visible(self.ocfg["visible"])
 
     # -- styl / skala
@@ -179,12 +212,16 @@ class OverlayWindow:
         self._apply_visibility()
         self.on_change()
 
+    def set_running(self, running: bool):
+        self.running = running
+        self._apply_visibility()
+
     def set_hidden_all(self, hidden: bool):
         self.hidden_all = hidden
         self._apply_visibility()
 
     def _apply_visibility(self):
-        if self.ocfg["visible"] and not self.hidden_all:
+        if self.ocfg["visible"] and not self.hidden_all and self.running:
             self.win.deiconify()
             self.win.after(50, lambda: set_click_through(self.win, not self.edit))
         else:
@@ -196,7 +233,7 @@ class OverlayWindow:
         self.win.lift()
 
     def keep_on_top(self):
-        if self.ocfg["visible"] and not self.hidden_all:
+        if self.ocfg["visible"] and not self.hidden_all and self.running:
             self.win.attributes("-topmost", True)
             self.win.lift()
 
@@ -280,6 +317,22 @@ class OverlayWindow:
         self.rect(x, y_mid - h // 2, x + w, y_mid + h // 2, bg)
         self.text(x + w / 2, y_mid, txt, self.f_small, fg, "center")
 
+    def lic_badge(self, x, y_mid, w, lic):
+        """Licencja jak w RaceLab: [ 2.6 | B ] - SR na kolorze licencji, litera w jaśniejszym polu."""
+        parts = (lic or "R 0.0").split()
+        letter = parts[0][:1].upper() if parts else "R"
+        try:
+            sr = f"{float(parts[1]):.1f}"
+        except (IndexError, ValueError):
+            sr = ""
+        col = lic_color(lic)
+        h = int(self.row_h * 0.66)
+        lw = int(w * 0.38)
+        self.rect(x, y_mid - h // 2, x + w - lw, y_mid + h // 2, col)
+        self.text(x + (w - lw) / 2, y_mid, sr, self.f_small, "#ffffff", "center")
+        self.rect(x + w - lw, y_mid - h // 2, x + w, y_mid + h // 2, _lighten(col))
+        self.text(x + w - lw / 2, y_mid, letter, self.f_small, "#ffffff", "center")
+
     def header(self, width, left, right=""):
         h = int(self.row_h * 0.95)
         self.rect(0, 0, width, h, BG_HEADER)
@@ -319,6 +372,17 @@ class OverlayWindow:
         self.rect(0, h, width, h + self.row_h * 1.4, BG)
         self.text(width / 2, h + self.row_h * 0.7, msg, self.f_small, FG_DIM, "center")
         self.finish(width, h + self.row_h * 1.4)
+
+    def safe_update(self, snap: Snapshot):
+        try:
+            self.update(snap)
+            self._last_err = None
+        except Exception as e:
+            log_error(f"rysowanie {self.key}", e)
+            err = f"Błąd: {type(e).__name__}: {e}"[:70]
+            if getattr(self, "_last_err", None) != err:
+                self._last_err = err
+            self.draw_waiting(max(self.w, 420), err)
 
     def update(self, snap: Snapshot):
         raise NotImplementedError
@@ -374,9 +438,9 @@ class RelativeOverlay(OverlayWindow):
                 tw = self.f_main.measure(name)
                 self.badge(x + 10 * s + tw, ym, 30 * s, "PIT", PIT_BG, "#000000")
             x += c_name
-            self.badge(x, ym, c_lic - 6 * s, short_lic(c.lic), lic_color(c.lic))
+            self.lic_badge(x, ym, c_lic - 6 * s, c.lic)
             x += c_lic
-            self.text(x + c_ir / 2, ym, fmt_ir(c.irating), self.f_small, FG_DIM, "center")
+            self.badge(x + 2 * s, ym, c_ir - 6 * s, fmt_ir(c.irating), "#ececec", "#111111")
             x += c_ir
             dtxt, dcol = fmt_delta_ir(c.ir_delta)
             self.text(x + c_dir / 2, ym, dtxt, self.f_small, dcol, "center")
@@ -488,9 +552,9 @@ class StandingsOverlay(OverlayWindow):
                 if c.on_pit:
                     self.badge(x + 10 * s + self.f_main.measure(name), ym, 30 * s, "PIT", PIT_BG, "#000000")
                 x += c_name
-                self.badge(x, ym, c_lic - 6 * s, short_lic(c.lic), lic_color(c.lic))
+                self.lic_badge(x, ym, c_lic - 6 * s, c.lic)
                 x += c_lic
-                self.text(x + c_ir / 2, ym, fmt_ir(c.irating), self.f_small, FG_DIM, "center")
+                self.badge(x + 2 * s, ym, c_ir - 6 * s, fmt_ir(c.irating), "#ececec", "#111111")
                 x += c_ir
                 dtxt, dcol = fmt_delta_ir(c.ir_delta)
                 self.text(x + c_dir / 2, ym, dtxt, self.f_small, dcol, "center")

@@ -48,6 +48,13 @@ Masz Pythona? `build_exe.bat` zbuduje ten sam plik lokalnie w `dist\`.
 Overlaye nie są widoczne w trybie **pełnoekranowym (exclusive fullscreen)**.
 W iRacingu ustaw **Windowed / Borderless** (w grze: Options → Graphics, albo `app.ini` → `[Graphics] fullScreen=0`, `borderless=1`).
 
+## Start Layouts
+
+Jak w RaceLab: po uruchomieniu aplikacji kliknij **▶ Start Layouts** na dolnym pasku panelu, a overlaye pojawią się nad iRacingiem.
+**■ Stop Layouts** je wyłącza. Kłódki 🔒 / 🔓 obok blokują i odblokowują przesuwanie.
+
+Jeśli overlay pokaże komunikat „Błąd: …” albo coś się nie wyświetla, szczegóły są w pliku `iRacingOverlay.log` obok .exe.
+
 ## Ustawianie pozycji i rozmiaru (jak w RaceLab / iOverlay)
 
 1. Naciśnij **Ctrl+Shift+L** (działa także w grze) albo kliknij w panelu **„Ustaw pozycje i rozmiar overlayów”**.
