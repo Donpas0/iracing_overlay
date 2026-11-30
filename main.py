@@ -75,7 +75,7 @@ DEFAULT_CFG = {
     "autostart_layouts": False,
     "record_telemetry": True,
     "inputs_delta": True,
-    "delta_ref": "best",
+    "delta_ref": "session",
     "obs_enabled": True,
     "obs_port": 8186,
     "obs_lan": False,
@@ -193,6 +193,9 @@ class App:
             self.cfg["demo"] = True
         for k in ("locked", "scale", "fps"):
             self.cfg.pop(k, None)
+        if not self.cfg.get("delta_ref_v2"):  # new default: fastest lap of the current session
+            self.cfg["delta_ref"] = "session"
+            self.cfg["delta_ref_v2"] = True
 
         self.root = tk.Tk()
         self.root.title("iRacing Overlay")
@@ -255,7 +258,7 @@ class App:
         try:
             from telemetry import IRacingSource
             self.source = IRacingSource()
-            self.source.delta_ref = self.cfg.get("delta_ref", "best")
+            self.source.delta_ref = self.cfg.get("delta_ref", "session")
             self.iracing_error = None
         except ImportError:
             self.source = None
@@ -744,9 +747,21 @@ class App:
         menu.config(bg=P_CARD, fg=P_FG, activebackground=P_RED)
         m.pack(side="right")
 
+    def _delta_ref_time(self, snap):
+        """Lap time of the delta reference (shown on the Inputs delta bar)."""
+        if not snap or not snap.cars:
+            return -1.0
+        me = snap.player
+        ref = self.cfg.get("delta_ref", "session")
+        if ref == "best" and me:
+            return me.best
+        if ref == "session":
+            return min((c.best for c in snap.cars.values() if c.best > 0), default=-1.0)
+        return -1.0
+
     def _apply_delta_ref(self):
         if self.source is not None:
-            self.source.delta_ref = self.cfg.get("delta_ref", "best")
+            self.source.delta_ref = self.cfg.get("delta_ref", "session")
 
     def _spin(self, parent, label, key, lo, hi):
         row = tk.Frame(parent, bg=P_CARD)
@@ -870,6 +885,7 @@ class App:
                             overlays.log_error("odczyt inputów", e)
                             fast = FastData()
                         fast.session_type = "" if preview else self.snap.session_type
+                        fast.ref_time = self._delta_ref_time(self.preview_snap if preview else self.snap)
                     ov.safe_update(fast)
             for ov in self.overlays:
                 if ov.ocfg["visible"] and active:

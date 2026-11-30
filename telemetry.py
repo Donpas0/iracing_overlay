@@ -93,6 +93,7 @@ class FastData:
     delta: float = 0.0        # live delta to the reference lap [s], - = faster
     delta_ok: bool = False
     delta_rate: float = 0.0   # d(delta)/dt: < 0 = gaining right now
+    ref_time: float = -1.0    # lap time of the delta reference lap
     session_type: str = ""    # uzupełniane z ostatniego Snapshot (np. do ukrywania radaru w kwalifikacjach)
 
 
@@ -393,7 +394,7 @@ class IRacingSource:
         f.left_right = int(g("CarLeftRight", 0))
         f.on_track = bool(g("IsOnTrack", False))
         ref = {"session": "LapDeltaToSessionBestLap", "optimal": "LapDeltaToOptimalLap"}.get(
-            getattr(self, "delta_ref", "best"), "LapDeltaToBestLap")
+            getattr(self, "delta_ref", "session"), "LapDeltaToBestLap")
         f.delta = float(g(ref, 0.0))
         f.delta_ok = bool(g(ref + "_OK", False))
         f.delta_rate = float(g(ref + "_DD", 0.0))

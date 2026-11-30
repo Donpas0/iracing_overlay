@@ -119,16 +119,19 @@ class InputsOverlay(OverlayWindow):
         self.text(x + 35 * s, H / 2 + 20 * s, f"{f.speed * 3.6:.0f} km/h", self.f_small, FG_DIM, "center")
         self.finish(width, H + DH)
 
-    REF_LABEL = {"best": "Δ BEST", "session": "Δ SESSION", "optimal": "Δ OPTIMAL"}
+    REF_LABEL = {"best": "MY BEST", "session": "SESSION BEST", "optimal": "OPTIMAL"}
 
     def delta_bar(self, f: FastData, y, width, h):
         """Live delta strip: green bar to the left = gaining, red bar to the right = losing."""
         s = self.s
         self.rect(4 * s, y, width, y + h, BG_HEADER)
         self.rect(4 * s, y, width, y + 1, "#26272d")
-        label = self.REF_LABEL.get(self.cfg.get("delta_ref", "best"), "Δ BEST")
-        self.text(14 * s, y + h / 2, label, self.f_tiny, FG_DIM)
-        lw = 86 * s
+        label = self.REF_LABEL.get(self.cfg.get("delta_ref", "session"), "SESSION BEST")
+        self.text(14 * s, y + h * 0.32, "Δ " + label, self.f_tiny, FG_DIM)
+        if f.ref_time and f.ref_time > 0:
+            m, sec = divmod(f.ref_time, 60)
+            self.text(14 * s, y + h * 0.72, f"{int(m)}:{sec:06.3f}", self.f_tiny, "#c77dff")
+        lw = 92 * s
         tx0, tx1 = 14 * s + lw, width - 96 * s       # bar track
         cx = (tx0 + tx1) / 2
         ym, bh = y + h / 2, 10 * s
