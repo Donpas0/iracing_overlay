@@ -23,9 +23,9 @@ class InputsOverlay(OverlayWindow):
     key = "inputs"
     title = "INPUTS"
     desc = "Gaz, hamulec, sprzęgło, wykres i kierownica ze stopniami skrętu"
-    every = 1
+    hz = 60
     fast = True
-    HISTORY = 150  # ~5 s przy 30 Hz
+    HISTORY = 300  # ~5 s przy 60 Hz
 
     def __init__(self, *a, **k):
         self.hist = deque(maxlen=self.HISTORY)
@@ -59,7 +59,7 @@ class InputsOverlay(OverlayWindow):
         # --- wykres
         x0, y0, y1 = 14 * s, 10 * s, H - 10 * s
         gh = y1 - y0
-        self.rect(x0, y0, x0 + gw, y1, POS_BG)
+        self.rrect(x0, y0, x0 + gw, y1, POS_BG, 4 * s)
         for q in (0.25, 0.5, 0.75):
             yy = y1 - gh * q
             cv.create_line(x0, yy, x0 + gw, yy, fill=GRID)
@@ -67,20 +67,22 @@ class InputsOverlay(OverlayWindow):
         if n > 1:
             step = gw / (self.HISTORY - 1)
             xs = [x0 + gw - (n - 1 - i) * step for i in range(n)]
-            for k, col, wd in ((2, C_CLUTCH, 1.5), (1, C_BRAKE, 2.2), (0, C_THROTTLE, 2.2)):
+            for k, col, wd in ((2, C_CLUTCH, 1.4), (0, C_THROTTLE, 2.0), (1, C_BRAKE, 2.0)):
                 pts = []
                 for i, v in enumerate(self.hist):
                     pts += [xs[i], y1 - gh * max(0.0, min(1.0, v[k]))]
-                cv.create_line(*pts, fill=col, width=max(1, int(wd * s)), smooth=False)
+                if k != 2:
+                    cv.create_polygon(*pts, xs[-1], y1, xs[0], y1, fill=col + "30")
+                cv.create_line(*pts, fill=col, width=wd * s)
 
         # --- słupki
         x = x0 + gw + 14 * s
         for val, col, lbl in ((f.clutch, C_CLUTCH, "C"), (f.brake, C_BRAKE, "B"), (f.throttle, C_THROTTLE, "T")):
             by0, by1 = y0, y1 - 14 * s
-            self.rect(x, by0, x + bar_w, by1, POS_BG)
+            self.rrect(x, by0, x + bar_w, by1, POS_BG, 3 * s)
             v = max(0.0, min(1.0, val))
             if v > 0.005:
-                self.rect(x, by1 - (by1 - by0) * v, x + bar_w, by1, col)
+                self.rrect(x, by1 - (by1 - by0) * v, x + bar_w, by1, col, 3 * s)
             self.text(x + bar_w / 2, y1 - 5 * s, f"{int(round(v * 100))}", self.f_tiny, FG, "center")
             x += bar_w + bar_gap
         x += 16 * s - bar_gap
@@ -93,10 +95,11 @@ class InputsOverlay(OverlayWindow):
         # ramiona kierownicy
         for ang in (a + math.pi / 2, a - math.pi / 2, a + math.pi):
             ex, ey = cx - r * math.sin(ang), cy - r * math.cos(ang)
-            cv.create_line(cx, cy, ex, ey, fill="#9fa2aa", width=max(2, int(4 * s)))
+            cv.create_line(cx, cy, ex, ey, fill="#9fa2aa", width=max(2, 4.5 * s))
         mx, my = cx - r * math.sin(a), cy - r * math.cos(a)
-        cv.create_line(cx - (r - ring) * math.sin(a), cy - (r - ring) * math.cos(a), mx, my,
-                       fill=ACCENT, width=max(3, int(8 * s)))
+        cv.create_line(cx - (r - ring / 2) * math.sin(a), cy - (r - ring / 2) * math.cos(a),
+                       cx - (r + ring / 2) * math.sin(a), cy - (r + ring / 2) * math.cos(a),
+                       fill=ACCENT, width=max(3, 9 * s))
         hub = 9 * s
         cv.create_oval(cx - hub, cy - hub, cx + hub, cy + hub, fill="#2a2b31", outline="")
         deg = math.degrees(f.steer)
@@ -117,8 +120,9 @@ class RadarOverlay(OverlayWindow):
     key = "radar"
     title = "RADAR"
     desc = "Auta blisko ciebie (z tyłu, z boku, z przodu) podświetlone na żółto"
-    every = 1
+    hz = 60
     fast = True
+    radius = 0
     RANGE = 16.0     # m widoczne w górę i w dół
     WARN = 8.0       # m - od tej odległości auto robi się żółte
     SIDE = 6.5       # m - auto uznane za "obok"
@@ -129,7 +133,7 @@ class RadarOverlay(OverlayWindow):
 
     def update(self, f: FastData):
         s = self.s
-        W, H = int(180 * s), int(240 * s)
+        W, H = int(200 * s), int(270 * s)
         cv = self.canvas
         auto_hide = self.cfg.get("radar_auto_hide", True)
         if not f.connected:
@@ -150,18 +154,18 @@ class RadarOverlay(OverlayWindow):
 
         cx, cy = W / 2, H / 2
         ppm = (H / 2 - 14 * s) / self.RANGE
-        car_w, car_l = 18 * s, 4.6 * ppm
-        lane = 30 * s
+        car_w, car_l = 22 * s, max(34 * s, 4.6 * ppm)
+        lane = 36 * s
 
-        # tło: półprzezroczyste pole + linie pasów i strefa ostrzeżenia
-        self.rect(0, 0, W, H, BG)
-        self.rect(0, cy - self.WARN * ppm, W, cy + self.WARN * ppm, "#1c1d22")
+        # tło przezroczyste - w trybie edycji lekko przyciemnione, żeby dało się chwycić
+        if self.edit:
+            cv.create_round_rect(0, 0, W, H, 10 * s, fill="#00000070")
         for lx in (cx - lane / 2 - car_w / 2 - 2 * s, cx + lane / 2 + car_w / 2 + 2 * s):
-            cv.create_line(lx, 6 * s, lx, H - 6 * s, fill=GRID, dash=(4, 4))
-        for m in (-10, -5, 5, 10):
-            yy = cy - m * ppm
-            cv.create_line(6 * s, yy, 14 * s, yy, fill=GRID)
-            cv.create_line(W - 14 * s, yy, W - 6 * s, yy, fill=GRID)
+            cv.create_line(lx, 10 * s, lx, H - 10 * s, fill="#ffffff28", width=1.5 * s, dash=(5 * s, 5 * s))
+        cv.create_line(cx - 26 * s, cy - self.WARN * ppm, cx + 26 * s, cy - self.WARN * ppm, fill="#ffd40040",
+                       width=1.2 * s)
+        cv.create_line(cx - 26 * s, cy + self.WARN * ppm, cx + 26 * s, cy + self.WARN * ppm, fill="#ffd40040",
+                       width=1.2 * s)
 
         # przypisz auta obok (wg CarLeftRight) do najbliższych aut
         want_left = {CAR_LEFT: 1, CAR_LR: 1, TWO_LEFT: 2}.get(lr, 0)
@@ -178,29 +182,39 @@ class RadarOverlay(OverlayWindow):
                 side_cars.append((side, d))
         rest = [(d, i) for d, i in near if i not in assigned]
 
-        def draw_car(x, d, color, outline=""):
+        def draw_car(x, d, color, glow=False):
             y = cy - d * ppm
-            cv.create_rectangle(x - car_w / 2, y - car_l / 2, x + car_w / 2, y + car_l / 2, fill=color, outline=outline)
+            if glow:  # poświata wokół auta, które jest za blisko
+                g = 6 * s
+                cv.create_round_rect(x - car_w / 2 - g, y - car_l / 2 - g, x + car_w / 2 + g, y + car_l / 2 + g,
+                                     8 * s, fill="#ffd40038")
+            cv.create_round_rect(x - car_w / 2 - 1.5 * s, y - car_l / 2 - 1.5 * s, x + car_w / 2 + 1.5 * s,
+                                 y + car_l / 2 + 1.5 * s, 5 * s, fill="#000000b0")  # obrys dla kontrastu
+            cv.create_round_rect(x - car_w / 2, y - car_l / 2, x + car_w / 2, y + car_l / 2, 4 * s, fill=color)
 
         # auta przed/za
         for d, _ in rest:
-            col = YELLOW if abs(d) <= self.WARN else "#6f727a"
-            draw_car(cx, d, col)
+            close = abs(d) <= self.WARN
+            draw_car(cx, d, YELLOW if close else "#b9bcc4", glow=close)
         # auta obok
         for side, d in side_cars:
-            draw_car(cx + side * lane, d, YELLOW, "#fff3a0")
-            bx = 4 * s if side < 0 else W - 10 * s
-            self.rect(bx, cy - car_l, bx + 6 * s, cy + car_l, YELLOW)
+            draw_car(cx + side * lane, d, YELLOW, glow=True)
+            bx = 6 * s if side < 0 else W - 12 * s
+            cv.create_round_rect(bx, cy - car_l, bx + 6 * s, cy + car_l, 3 * s, fill=YELLOW)
         # nasze auto
-        draw_car(cx, 0, "#f2f2f2")
-        self.rect(cx - car_w / 2 + 3 * s, cy - car_l / 2 + 4 * s, cx + car_w / 2 - 3 * s, cy - car_l / 2 + 9 * s,
-                  "#555861")  # szyba
+        draw_car(cx, 0, "#ffffff")
+        self.rrect(cx - car_w / 2 + 3 * s, cy - car_l / 2 + 5 * s, cx + car_w / 2 - 3 * s, cy - car_l / 2 + 10 * s,
+                   "#3a3d45", 2 * s)  # szyba
 
         # odległość najbliższego auta przed/za
         if rest:
             d = min(rest, key=lambda n: abs(n[0]))[0]
-            self.text(cx + car_w / 2 + 6 * s, cy - d * ppm, f"{d:+.1f} m", self.f_tiny,
-                      YELLOW if abs(d) <= self.WARN else FG_DIM, "w")
+            yy = cy - d * ppm
+            lbl = f"{d:+.1f} m"
+            tw = self.f_tiny.measure(lbl)
+            self.rrect(cx + car_w / 2 + 5 * s, yy - 8 * s, cx + car_w / 2 + 11 * s + tw, yy + 8 * s, "#000000a0",
+                       4 * s)
+            self.text(cx + car_w / 2 + 8 * s, yy, lbl, self.f_tiny, YELLOW if abs(d) <= self.WARN else "#d0d2d8", "w")
         if self.edit:
             self.text(W / 2, 12 * s, "RADAR", self.f_tiny, EDIT, "center")
         self.finish(W, H)
@@ -215,7 +229,7 @@ class ClockOverlay(OverlayWindow):
     key = "clock"
     title = "ZEGAR"
     desc = "Aktualna godzina i czas do końca sesji"
-    every = 10
+    hz = 2
 
     def default_position(self, sw, sh):
         import overlays

@@ -41,6 +41,7 @@ class Car:
     start_pos: int = 0  # pozycja startowa w klasie
     ir_delta: float | None = None
     is_player: bool = False
+    car_name: str = ""
 
     @property
     def dist(self) -> float:
@@ -61,6 +62,11 @@ class Snapshot:
     cars: dict = field(default_factory=dict)        # idx -> Car
     class_sof: dict = field(default_factory=dict)   # class_id -> sof
     class_lap_time: dict = field(default_factory=dict)  # class_id -> szac. czas okrążenia
+    category: str = ""          # Road / SportsCar / FormulaCar / Oval / DirtRoad / DirtOval
+    session_state: int = 0      # 4 = wyścig trwa, 5 = flaga w szachownicę, 6 = cool down
+    event_key: tuple = ()       # (SubSessionID, SessionNum) - identyfikator sesji
+    incidents: int = 0
+    series: str = ""
 
     @property
     def player(self) -> Car | None:
@@ -230,6 +236,11 @@ class IRacingSource:
         snap.session_type = sess.get("SessionType", "") or ""
         snap.is_race = "race" in snap.session_type.lower()
         snap.track_name = wi.get("TrackDisplayName", "")
+        snap.category = str(wi.get("Category", "") or "")
+        snap.session_state = int(ir["SessionState"] or 0)
+        snap.event_key = (wi.get("SubSessionID"), snum)
+        snap.incidents = int(ir["PlayerCarMyIncidentCount"] or 0)
+        snap.series = str(wi.get("SeriesName", "") or wi.get("EventType", "") or "")
         self._track_len = _track_len_m(wi.get("TrackLength", ""))
         self._player = di.get("DriverCarIdx", -1)
         snap.player_idx = di.get("DriverCarIdx", -1)
@@ -298,6 +309,7 @@ class IRacingSource:
                 pos=int(g(pos, 0)),
                 class_pos=int(g(cpos, 0)),
                 is_player=(idx == snap.player_idx),
+                car_name=d.get("CarScreenName", "") or "",
             )
             if c.pos <= 0 and idx in res_pos:
                 c.pos, c.class_pos = res_pos[idx]
@@ -395,7 +407,9 @@ class DemoSource:
         t = time.time() - self.t0
         snap = Snapshot(connected=True, source=self.name, session_type="Race", is_race=True,
                         time_left=max(0.0, 40 * 60 - t), track_temp=31.4,
-                        track_name="Circuit de Spa-Francorchamps", player_idx=self.player)
+                        track_name="Circuit de Spa-Francorchamps", player_idx=self.player,
+                        category="SportsCar", session_state=4, event_key=("demo", 0), incidents=2,
+                        series="GT Sprint Series")
         snap.class_lap_time = {1: 100.0, 2: 108.0}
         for d in self.cars:
             # lekka zmienność tempa, żeby pozycje się zmieniały
@@ -416,6 +430,7 @@ class DemoSource:
                 last=d["last"] or -1, best=d["best"] or -1,
                 on_pit=(0.97 < p or p < 0.02) and d["idx"] % 5 == 0,
                 is_player=d["idx"] == self.player,
+                car_name="Porsche 911 GT3 R (992)" if d["cls"] == 1 else "BMW M4 GT4",
             )
         # pozycje ogólne wg dystansu
         order = sorted(snap.cars.values(), key=lambda c: -c.dist)

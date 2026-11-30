@@ -7,8 +7,10 @@ Okna overlaya (tkinter). Każde okno:
 from __future__ import annotations
 
 import sys
+import threading
 import tkinter as tk
-import tkinter.font as tkfont
+
+from render import PFont, PilCanvas, LayeredWindow
 
 from telemetry import Snapshot, lic_color, relative_rows
 
@@ -33,19 +35,6 @@ YELLOW = "#ffd400"
 
 IS_WIN = sys.platform.startswith("win")
 DPI = 1.0  # ustawiane przez main.py (skalowanie ekranu Windows, np. 1.25 / 1.5)
-NAME_FONT = ("Segoe UI Semibold", "normal") if IS_WIN else ("DejaVu Sans", "bold")
-NUM_FONTS = ["Bahnschrift SemiBold", "Bahnschrift", "Segoe UI Semibold"]
-
-
-def _num_font_family():
-    try:
-        fams = set(tkfont.families())
-    except Exception:
-        fams = set()
-    for f in NUM_FONTS:
-        if f in fams:
-            return f, "normal"
-    return ("Segoe UI", "bold") if IS_WIN else ("DejaVu Sans", "bold")
 
 
 # ------------------------------------------------------------------ formatowanie
@@ -104,7 +93,7 @@ def trim(name: str, n: int) -> str:
     return name if len(name) <= n else name[: n - 1] + "…"
 
 
-# ---------------------------------------------------------------- Windows: klik-przez
+# ---------------------------------------------------------------- Windows: uchwyt okna
 
 def _hwnd(win: tk.Toplevel) -> int:
     """Uchwyt okna najwyższego poziomu (ramka Tk), nie wewnętrznego widgetu."""
@@ -113,31 +102,6 @@ def _hwnd(win: tk.Toplevel) -> int:
     except Exception:
         import ctypes
         return ctypes.windll.user32.GetParent(win.winfo_id()) or win.winfo_id()
-
-
-def set_click_through(win: tk.Toplevel, enabled: bool):
-    if not IS_WIN:
-        return
-    try:
-        import ctypes
-        user32 = ctypes.windll.user32
-        GWL_EXSTYLE = -20
-        WS_EX_LAYERED = 0x00080000
-        WS_EX_TRANSPARENT = 0x00000020
-        WS_EX_TOOLWINDOW = 0x00000080
-        win.update_idletasks()
-        hwnd = _hwnd(win)
-        style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
-        # Tk sam robi okno "layered" (alpha + transparentcolor). Nie dokładamy tej flagi
-        # sami - layered bez SetLayeredWindowAttributes jest niewidoczne.
-        style |= WS_EX_TOOLWINDOW
-        if enabled and (style & WS_EX_LAYERED):
-            style |= WS_EX_TRANSPARENT
-        else:
-            style &= ~WS_EX_TRANSPARENT
-        user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style)
-    except Exception as e:  # pragma: no cover
-        log_error("click-through", e)
 
 
 LOG_PATH = None
@@ -158,16 +122,21 @@ def log_error(where: str, e: BaseException):
 
 class OverlayWindow:
     """
-    Tryb normalny: okno przezroczyste dla myszy (klik idzie do gry).
-    Tryb edycji (Ctrl+Shift+L): ramka, przeciąganie, uchwyt zmiany rozmiaru
-    w prawym dolnym rogu, kółko myszy = skala, przyciąganie do krawędzi.
+    Overlay rysowany przez Pillow (wygładzony) i wyświetlany przez UpdateLayeredWindow
+    (przezroczystość per piksel). update()/finish() mogą działać w wątku roboczym -
+    gotowy obraz trafia do self.pending, a present() (wątek Tk) wyświetla go na ekranie.
+
+    Tryb normalny: kliknięcia przechodzą do gry.
+    Tryb edycji (Ctrl+Shift+L): ramka, przeciąganie, uchwyt rozmiaru, kółko myszy = skala.
     """
     key = "base"
     title = "OVERLAY"
     desc = ""
     default_pos = (100, 100)
-    every = 3          # rysuj co N ticków (tick = 1/30 s)
-    fast = False       # True = dostaje FastData zamiast Snapshot
+    every = 3          # (nieużywane przy wątku) - częstotliwość w Hz niżej
+    hz = 10            # ile razy na sekundę rysować
+    fast = False       # True = dostaje FastData (rysowane w głównym wątku, do 60 Hz)
+    radius = 8         # zaokrąglenie rogów całego overlaya
     SNAP = 12
 
     def default_position(self, sw, sh):
@@ -185,24 +154,30 @@ class OverlayWindow:
         self.ocfg.setdefault("visible", True)
         self.ocfg.setdefault("scale", 1.0)
 
+        self.lock = threading.RLock()
+        self.canvas = PilCanvas()
+        self.layer = LayeredWindow()
+        self.pending = None
+        self.last_img = None
+        self._geom = None
+        self.next_due = 0.0
+
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
-        if IS_WIN:
-            self.win.attributes("-transparentcolor", TRANSPARENT)
-        self.win.configure(bg=TRANSPARENT)
-        self.canvas = tk.Canvas(self.win, bg=TRANSPARENT, highlightthickness=0, bd=0)
-        self.canvas.pack(fill="both", expand=True)
+        self.win.configure(bg="#000000")
+        self.tkc = tk.Canvas(self.win, bg="#000000", highlightthickness=0, bd=0, width=10, height=10)
+        self.tkc.pack(fill="both", expand=True)
         self.win.geometry(f"+{self.ocfg['x']}+{self.ocfg['y']}")
         self.w = self.h = 0
 
         self._drag = None
         self._resize = None
-        self.canvas.bind("<ButtonPress-1>", self._press)
-        self.canvas.bind("<B1-Motion>", self._motion)
-        self.canvas.bind("<ButtonRelease-1>", self._release)
-        self.canvas.bind("<MouseWheel>", self._wheel)
-        self.canvas.bind("<Motion>", self._hover)
+        self.tkc.bind("<ButtonPress-1>", self._press)
+        self.tkc.bind("<B1-Motion>", self._motion)
+        self.tkc.bind("<ButtonRelease-1>", self._release)
+        self.tkc.bind("<MouseWheel>", self._wheel)
+        self.tkc.bind("<Motion>", self._hover)
 
         self.edit = False
         self.hidden_all = False
@@ -212,21 +187,23 @@ class OverlayWindow:
         self.draw_waiting(420, "Uruchamianie…")
         self.set_visible(self.ocfg["visible"])
 
+    @property
+    def shown(self):
+        return self.ocfg["visible"] and not self.hidden_all and self.running
+
     # -- styl / skala
     def apply_style(self):
-        # wszystko w pikselach * skala * DPI -> ostre na ekranach 125%/150%
-        s = float(self.ocfg.get("scale", 1.0)) * DPI
-        self.s = s
-        self.row_h = int(round(28 * s))
-        num_fam, num_w = _num_font_family()
-        px = lambda v: -max(7, int(round(v * s)))  # ujemny rozmiar = piksele w Tk
-        self.f_main = tkfont.Font(family=NAME_FONT[0], size=px(14), weight=NAME_FONT[1])
-        self.f_small = tkfont.Font(family=num_fam, size=px(11.5), weight=num_w)
-        self.f_mono = tkfont.Font(family=num_fam, size=px(14), weight=num_w)
-        self.f_pos = tkfont.Font(family=num_fam, size=px(15), weight=num_w)
-        self.f_tiny = tkfont.Font(family=num_fam, size=px(9.5), weight=num_w)
-        self.f_big = tkfont.Font(family=num_fam, size=px(30), weight=num_w)
-        self.win.attributes("-alpha", float(self.cfg.get("opacity", 0.92)))
+        with self.lock:
+            s = float(self.ocfg.get("scale", 1.0)) * DPI
+            self.s = s
+            self.row_h = int(round(28 * s))
+            self.f_main = PFont("name", 14 * s)
+            self.f_small = PFont("num", 11.5 * s)
+            self.f_mono = PFont("num", 14 * s)
+            self.f_pos = PFont("num_bold", 15 * s)
+            self.f_tiny = PFont("num", 9.5 * s)
+            self.f_big = PFont("num_bold", 30 * s)
+        self.next_due = 0.0
 
     def set_scale(self, v: float):
         v = round(min(2.5, max(0.5, v)), 2)
@@ -251,21 +228,37 @@ class OverlayWindow:
         self._apply_visibility()
 
     def _apply_visibility(self):
-        if self.ocfg["visible"] and not self.hidden_all and self.running:
+        if self.shown:
             self.win.deiconify()
-            self.win.after(50, lambda: set_click_through(self.win, not self.edit))
+            self._ensure_layer()
+            self.next_due = 0.0
+            if self.last_img is not None:
+                self.layer.present(self.last_img, self.ocfg["x"], self.ocfg["y"], self.opacity())
         else:
             self.win.withdraw()
 
+    def _ensure_layer(self):
+        if IS_WIN and self.layer.hwnd is None:
+            self.win.update_idletasks()
+            self.layer.hwnd = _hwnd(self.win)
+        self.layer.set_style(click_through=not self.edit)
+
+    def opacity(self):
+        return float(self.cfg.get("opacity", 0.95))
+
     def set_edit(self, edit: bool):
         self.edit = edit
-        set_click_through(self.win, not edit)
-        self.win.lift()
+        self.next_due = 0.0
+        if self.shown:
+            self._ensure_layer()
+            self.win.lift()
 
     def keep_on_top(self):
-        if self.ocfg["visible"] and not self.hidden_all and self.running:
+        if self.shown:
             self.win.attributes("-topmost", True)
             self.win.lift()
+            if self.layer.click_through != (not self.edit):
+                self._ensure_layer()
 
     def reset_position(self):
         dx, dy = self.default_position(self._root.winfo_screenwidth(), self._root.winfo_screenheight())
@@ -274,8 +267,23 @@ class OverlayWindow:
         self.apply_style()
         if self.scale_var is not None:
             self.scale_var.set(1.0)
-        self.win.geometry(f"+{int(dx)}+{int(dy)}")
+        self._geom = None
         self.on_change()
+
+    # -- wyświetlanie (wątek Tk)
+    def present(self):
+        with self.lock:
+            img, self.pending = self.pending, None
+        if img is None or not self.shown:
+            return
+        self.last_img = img
+        x, y = int(self.ocfg["x"]), int(self.ocfg["y"])
+        self.layer.present(img, x, y, self.opacity())
+        g = (img.size[0], img.size[1], x, y)
+        if g != self._geom:  # Tk musi znać rozmiar okna (zdarzenia myszy)
+            self._geom = g
+            self.tkc.config(width=g[0], height=g[1])
+            self.win.geometry(f"{g[0]}x{g[1]}+{x}+{y}")
 
     # -- mysz (tylko w trybie edycji)
     def _in_grip(self, x, y):
@@ -285,7 +293,7 @@ class OverlayWindow:
     def _hover(self, e):
         if not self.edit:
             return
-        self.canvas.config(cursor="size_nw_se" if self._in_grip(e.x, e.y) else "fleur")
+        self.tkc.config(cursor="size_nw_se" if self._in_grip(e.x, e.y) else "fleur")
 
     def _press(self, e):
         if not self.edit:
@@ -293,7 +301,7 @@ class OverlayWindow:
         if self._in_grip(e.x, e.y):
             self._resize = (e.x_root, float(self.ocfg["scale"]), max(self.w, 1))
         else:
-            self._drag = (e.x_root - self.win.winfo_x(), e.y_root - self.win.winfo_y())
+            self._drag = (e.x_root - int(self.ocfg["x"]), e.y_root - int(self.ocfg["y"]))
 
     def _snap(self, x, y):
         w, h, t = self.w, self.h, self.SNAP
@@ -303,7 +311,7 @@ class OverlayWindow:
         for p in self.peers:
             if p is self or not p.ocfg["visible"]:
                 continue
-            px, py = p.win.winfo_x(), p.win.winfo_y()
+            px, py = int(p.ocfg["x"]), int(p.ocfg["y"])
             xs += [(px, 0), (px + p.w, 0), (px, w), (px + p.w, w)]
             ys += [(py, 0), (py + p.h, 0), (py, h), (py + p.h, h)]
         for edge, off in xs:
@@ -323,11 +331,14 @@ class OverlayWindow:
         elif self._drag:
             x, y = e.x_root - self._drag[0], e.y_root - self._drag[1]
             x, y = self._snap(x, y)
-            self.win.geometry(f"+{x}+{y}")
+            self.ocfg["x"], self.ocfg["y"] = int(x), int(y)
+            if self.last_img is not None:
+                self.layer.present(self.last_img, x, y, self.opacity())
+            self.win.geometry(f"+{int(x)}+{int(y)}")
+            self._geom = None
 
     def _release(self, _e):
         if self._drag:
-            self.ocfg["x"], self.ocfg["y"] = self.win.winfo_x(), self.win.winfo_y()
             self.on_change()
         self._drag = None
         self._resize = None
@@ -341,10 +352,13 @@ class OverlayWindow:
         self.canvas.create_text(x, y, text=txt, font=font or self.f_main, fill=fill, anchor=anchor)
 
     def rect(self, x1, y1, x2, y2, fill):
-        self.canvas.create_rectangle(int(x1), int(y1), int(x2), int(y2), fill=fill, outline="")
+        self.canvas.create_rectangle(x1, y1, x2, y2, fill=fill, outline="")
+
+    def rrect(self, x1, y1, x2, y2, fill, r=None):
+        self.canvas.create_round_rect(x1, y1, x2, y2, r if r is not None else 3 * self.s, fill=fill)
 
     def row_bg(self, y, width, bg, player=False):
-        """Tło wiersza + separator; gracz dostaje jasny pasek z lewej."""
+        """Tło wiersza + separator; gracz dostaje złoty pasek z prawej."""
         rh = self.row_h
         self.rect(0, y, width, y + rh, bg)
         self.rect(0, y + rh - 1, width, y + rh, SEP)
@@ -359,7 +373,7 @@ class OverlayWindow:
 
     def badge(self, x, y_mid, w, txt, bg, fg="#ffffff"):
         h = int(self.row_h * 0.64)
-        self.rect(x, y_mid - h // 2, x + w, y_mid + h // 2, bg)
+        self.rrect(x, y_mid - h / 2, x + w, y_mid + h / 2, bg)
         self.text(x + w / 2, y_mid, txt, self.f_small, fg, "center")
 
     def lic_badge(self, x, y_mid, w, lic):
@@ -371,11 +385,12 @@ class OverlayWindow:
         except (IndexError, ValueError):
             sr = ""
         col = lic_color(lic)
-        h = int(self.row_h * 0.66)
+        h = int(self.row_h * 0.64)
         lw = int(w * 0.38)
-        self.rect(x, y_mid - h // 2, x + w - lw, y_mid + h // 2, col)
+        self.rrect(x, y_mid - h / 2, x + w, y_mid + h / 2, _lighten(col))
+        self.rrect(x, y_mid - h / 2, x + w - lw, y_mid + h / 2, col)
+        self.rect(x + w - lw - 3 * self.s, y_mid - h / 2, x + w - lw, y_mid + h / 2, col)
         self.text(x + (w - lw) / 2, y_mid, sr, self.f_small, "#ffffff", "center")
-        self.rect(x + w - lw, y_mid - h // 2, x + w, y_mid + h // 2, _lighten(col))
         self.text(x + w - lw / 2, y_mid, letter, self.f_small, "#ffffff", "center")
 
     def header(self, width, left, right=""):
@@ -395,23 +410,25 @@ class OverlayWindow:
     def footer(self, y, width, items):
         h = int(self.row_h * 0.85)
         self.rect(0, y, width, y + h, BG_HEADER)
-        x = int(8 * self.s)
+        x = int(10 * self.s)
         for label, value in items:
             self.text(x, y + h / 2, label, self.f_small, FG_DIM)
-            x += self.f_small.measure(label) + int(4 * self.s)
+            x += self.f_small.measure(label) + int(5 * self.s)
             self.text(x, y + h / 2, value, self.f_small, FG)
-            x += self.f_small.measure(value) + int(14 * self.s)
+            x += self.f_small.measure(value) + int(16 * self.s)
         return y + h
 
-    def finish(self, width, height, border=True):
-        width, height = int(width), int(height)
+    def finish(self, width, height, border=True, radius=None):
+        width, height = max(1, int(width)), max(1, int(height))
         if self.edit and border:
-            self.canvas.create_rectangle(1, 1, width - 2, height - 2, outline=EDIT, width=2, dash=(6, 3))
+            self.canvas.create_rectangle(1, 1, width - 1, height - 1, outline=EDIT, width=2, dash=(6, 3))
             g = max(14, int(16 * self.s))
-            self.canvas.create_polygon(width, height - g, width, height, width - g, height, fill=EDIT, outline="")
-        self.w, self.h = width, height
-        self.canvas.config(width=width, height=height)
-        self.win.geometry(f"{width}x{height}")
+            self.canvas.create_polygon(width, height - g, width, height, width - g, height, fill=EDIT)
+        r = self.radius * self.s if radius is None else radius
+        img = self.canvas.render(width, height, radius=r)
+        with self.lock:
+            self.w, self.h = width, height
+            self.pending = img
 
     def draw_waiting(self, width, msg):
         self.canvas.delete("all")
@@ -420,16 +437,18 @@ class OverlayWindow:
         self.text(width / 2, h + self.row_h * 0.7, msg, self.f_small, FG_DIM, "center")
         self.finish(width, h + self.row_h * 1.4)
 
-    def safe_update(self, snap: Snapshot):
-        try:
-            self.update(snap)
-            self._last_err = None
-        except Exception as e:
-            log_error(f"rysowanie {self.key}", e)
-            err = f"Błąd: {type(e).__name__}: {e}"[:70]
-            if getattr(self, "_last_err", None) != err:
-                self._last_err = err
-            self.draw_waiting(max(self.w, 420), err)
+    def safe_update(self, data):
+        with self.lock:
+            try:
+                self.update(data)
+                self._last_err = None
+            except Exception as e:
+                log_error(f"rysowanie {self.key}", e)
+                self._last_err = f"Błąd: {type(e).__name__}: {e}"[:70]
+                try:
+                    self.draw_waiting(max(self.w, 420), self._last_err)
+                except Exception:
+                    pass
 
     def update(self, snap: Snapshot):
         raise NotImplementedError
@@ -441,7 +460,7 @@ class RelativeOverlay(OverlayWindow):
     key = "relative"
     title = "RELATIVE"
     desc = "Auta przed i za tobą, luki, licencja, iR i jego zmiana"
-    every = 3
+    hz = 10
 
     def default_position(self, sw, sh):
         return 40, int(sh * 0.55)
@@ -518,7 +537,7 @@ class StandingsOverlay(OverlayWindow):
     key = "standings"
     title = "STANDINGS"
     desc = "Tabela wyników z klasami, czasami i prognozą iRatingu"
-    every = 6
+    hz = 4
     default_pos = (40, 40)
 
     def _pick_rows(self, cars, max_rows):

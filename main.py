@@ -10,15 +10,19 @@ Uruchom:  python main.py   (albo iRacingOverlay.exe)
 """
 from __future__ import annotations
 
+import datetime
 import json
 import os
 import sys
+import threading
+import time
 import tkinter as tk
 
 import overlays
 from overlays import RelativeOverlay, StandingsOverlay, IS_WIN, lic_color
 from telemetry import DemoSource, Snapshot, FastData
 from widgets import InputsOverlay, RadarOverlay, ClockOverlay
+from history import History, CATEGORIES, demo_races, demo_licenses
 
 if getattr(sys, "frozen", False):  # uruchomione jako .exe (PyInstaller)
     HERE = os.path.dirname(sys.executable)
@@ -26,8 +30,9 @@ else:
     HERE = os.path.dirname(os.path.abspath(__file__))
 CFG_PATH = os.path.join(HERE, "config.json")
 overlays.LOG_PATH = os.path.join(HERE, "iRacingOverlay.log")
+HISTORY_PATH = os.path.join(HERE, "history.json")
 
-VERSION = "2.0"
+VERSION = "3.0"
 
 # kolory panelu (styl RaceLab)
 P_BG, P_TOP, P_CARD, P_LINE = "#111113", "#0a0a0b", "#19191c", "#2a2a30"
@@ -155,8 +160,8 @@ class App:
         self.root = tk.Tk()
         self.root.title("iRacing Overlay")
         self.root.configure(bg=P_BG)
-        self.root.geometry(f"{int(900 * self.d)}x{int(640 * self.d)}")
-        self.root.minsize(int(860 * self.d), int(600 * self.d))
+        self.root.geometry(f"{int(1040 * self.d)}x{int(740 * self.d)}")
+        self.root.minsize(int(940 * self.d), int(660 * self.d))
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
 
         self.dirty = False
@@ -170,7 +175,9 @@ class App:
         self.hotkeys = Hotkeys()
         self._ticks = 0
         self.snap = Snapshot()
-        self._next_snap = 0
+        self.preview_snap = Snapshot()
+        self.history = History(HISTORY_PATH)
+        self._races_shown = None
 
         self.overlays = [cls(self.root, self.cfg, self.mark_dirty) for cls in
                          (StandingsOverlay, RelativeOverlay, InputsOverlay, RadarOverlay, ClockOverlay)]
@@ -178,6 +185,8 @@ class App:
             ov.peers = self.overlays
         self._build_panel()
         self.set_edit(False)
+        self.alive = True
+        threading.Thread(target=self._worker, daemon=True).start()
         self.tick()
 
     def mark_dirty(self):
@@ -239,10 +248,12 @@ class App:
         self.pages, self.nav = {}, {}
         content = tk.Frame(r, bg=P_BG)
         content.pack(side="left", fill="both", expand=True)
+        self._build_licenses(content)
         self._build_hero(content)
         holder = tk.Frame(content, bg=P_BG)
         holder.pack(fill="both", expand=True, padx=22, pady=(4, 10))
         for key, label, icon, builder in (("overlays", "Overlaye", "◧", self._page_overlays),
+                                          ("races", "Ostatnie wyścigi", "⚑", self._page_races),
                                           ("settings", "Ustawienia", "⚙", self._page_settings),
                                           ("help", "Skróty i pomoc", "⌨", self._page_help)):
             page = tk.Frame(holder, bg=P_BG)
@@ -277,16 +288,165 @@ class App:
 
     def show_page(self, key):
         self.page = key
+        if key == "races":
+            self._fill_races()
         for k, p in self.pages.items():
             p.pack_forget()
         self.pages[key].pack(fill="both", expand=True)
         for k in self.nav:
             self._nav_paint(k)
 
+    # ------------------------------------------------------------------ licencje
+    def _build_licenses(self, parent):
+        wrap = tk.Frame(parent, bg=P_BG)
+        wrap.pack(fill="x", padx=22, pady=(18, 10))
+        tk.Label(wrap, text="LICENCJE", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
+                                                                                                pady=(0, 6))
+        bar = tk.Frame(wrap, bg="#0b0b0d", highlightbackground=P_LINE, highlightthickness=1)
+        bar.pack(fill="x")
+        self.lic_widgets = {}
+        for i, (key, name, short) in enumerate(CATEGORIES):
+            cell = tk.Frame(bar, bg="#0b0b0d")
+            cell.pack(side="left", fill="x", expand=True, padx=(10 if i == 0 else 0, 0), pady=8)
+            tk.Label(cell, text=name.upper(), font=self.F(7, True), fg="#6b6b73", bg="#0b0b0d").pack(anchor="w")
+            row = tk.Frame(cell, bg="#0b0b0d")
+            row.pack(anchor="w", pady=(2, 0))
+            letter = tk.Label(row, text="–", font=("Bahnschrift SemiBold", 10), fg="#ffffff", bg="#2a2a30",
+                              width=2)
+            letter.pack(side="left")
+            sr = tk.Label(row, text="", font=("Bahnschrift SemiBold", 11), fg=P_FG, bg="#0b0b0d", padx=6)
+            sr.pack(side="left")
+            ir = tk.Label(row, text="", font=("Bahnschrift", 11), fg=P_DIM, bg="#0b0b0d")
+            ir.pack(side="left")
+            self.lic_widgets[key] = (letter, sr, ir)
+        self._refresh_licenses()
+
+    def _refresh_licenses(self):
+        lic = demo_licenses() if self.cfg.get("demo") and not self.history.licenses else self.history.licenses
+        for key, (letter, sr, ir) in self.lic_widgets.items():
+            v = lic.get(key)
+            if not v:
+                letter.config(text="–", bg="#2a2a30")
+                sr.config(text="brak danych", fg="#55555c", font=self.F(8))
+                ir.config(text="")
+                continue
+            parts = (v.get("lic") or "R 0.00").split()
+            l = parts[0][:1].upper()
+            letter.config(text=l, bg=lic_color(v.get("lic", "R")))
+            try:
+                srt = f"{float(parts[1]):.2f}"
+            except (IndexError, ValueError):
+                srt = ""
+            sr.config(text=srt, fg=P_FG, font=("Bahnschrift SemiBold", 11))
+            ir.config(text=str(v.get("ir")) if v.get("ir") else "–")
+
+    # ---------------------------------------------------------- ostatnie wyścigi
+    def _page_races(self, page):
+        head = tk.Frame(page, bg=P_BG)
+        head.pack(fill="x", pady=(0, 8))
+        tk.Label(head, text="OSTATNIE WYŚCIGI", font=self.F(9, True), fg=P_DIM, bg=P_BG).pack(side="left")
+        tk.Label(head, text="zapisywane automatycznie na mecie, gdy aplikacja jest włączona", font=self.F(8),
+                 fg="#55555c", bg=P_BG).pack(side="right")
+        box = tk.Frame(page, bg=P_BG)
+        box.pack(fill="both", expand=True)
+        self.races_cv = tk.Canvas(box, bg=P_BG, highlightthickness=0, bd=0)
+        sb = tk.Scrollbar(box, orient="vertical", command=self.races_cv.yview, width=int(10 * self.d))
+        self.races_cv.configure(yscrollcommand=sb.set)
+        sb.pack(side="right", fill="y")
+        self.races_cv.pack(side="left", fill="both", expand=True)
+        self.races_inner = tk.Frame(self.races_cv, bg=P_BG)
+        win = self.races_cv.create_window(0, 0, window=self.races_inner, anchor="nw")
+        self.races_inner.bind("<Configure>", lambda _e: self.races_cv.configure(
+            scrollregion=self.races_cv.bbox("all")))
+        self.races_cv.bind("<Configure>", lambda e: self.races_cv.itemconfig(win, width=e.width))
+        self.races_cv.bind_all("<MouseWheel>", self._races_wheel)
+
+    def _races_wheel(self, e):
+        if getattr(self, "page", "") == "races":
+            self.races_cv.yview_scroll(int(-e.delta / 120), "units")
+
+    @staticmethod
+    def _ago(ts):
+        dt = time.time() - ts
+        if dt < 3600:
+            return f"{max(1, int(dt // 60))} min temu"
+        if dt < 86400:
+            h = int(dt // 3600)
+            return f"{h} godz. temu"
+        dd = int(dt // 86400)
+        return "wczoraj" if dd == 1 else f"{dd} dni temu"
+
+    def _fill_races(self):
+        for w in self.races_inner.winfo_children():
+            w.destroy()
+        races = self.history.races or (demo_races() if self.cfg.get("demo") else [])
+        self._races_shown = len(self.history.races)
+        if not races:
+            c = self._card(self.races_inner)
+            c.pack(fill="x")
+            tk.Label(c, text="Brak zapisanych wyścigów", font=self.F(13, True), fg=P_FG, bg=P_CARD).pack(
+                anchor="w", padx=16, pady=(14, 2))
+            tk.Label(c, text="Wyścig zapisze się sam, gdy dojedziesz do flagi w szachownicę z włączoną "
+                             "aplikacją. Zobaczysz tu tor, auto, SOF, miejsce, czasy, incydenty i zmianę iRatingu.",
+                     font=self.F(9), fg=P_DIM, bg=P_CARD, wraplength=int(620 * self.d), justify="left").pack(
+                anchor="w", padx=16, pady=(0, 14))
+            return
+        self.races_inner.columnconfigure(0, weight=1, uniform="r")
+        self.races_inner.columnconfigure(1, weight=1, uniform="r")
+        for n, r in enumerate(races[:40]):
+            self._race_card(self.races_inner, r).grid(row=n // 2, column=n % 2, sticky="nsew",
+                                                      padx=(0, 6) if n % 2 == 0 else (6, 0), pady=(0, 12))
+
+    def _race_card(self, parent, r):
+        c = self._card(parent)
+        top = tk.Frame(c, bg=P_CARD)
+        top.pack(fill="x", padx=14, pady=(12, 4))
+        when = datetime.datetime.fromtimestamp(r.get("t", 0))
+        tk.Label(top, text=f"🗓  {self._ago(r.get('t', 0))}   🕒  {when:%H:%M}", font=self.F(9), fg=P_DIM,
+                 bg=P_CARD).pack(side="left")
+        sof = tk.Frame(top, bg=P_CARD)
+        sof.pack(side="right")
+        tk.Label(sof, text="SOF", font=self.F(7, True), fg="#e8a000", bg=P_CARD, bd=1, relief="solid",
+                 padx=2).pack(side="left", padx=(0, 5))
+        tk.Label(sof, text=str(r.get("sof", "–")), font=("Bahnschrift SemiBold", 12), fg="#e8a000",
+                 bg=P_CARD).pack(side="left")
+        tk.Label(c, text=r.get("track", "—"), font=self.F(13, True), fg=P_FG, bg=P_CARD, anchor="w").pack(
+            fill="x", padx=14)
+        tk.Label(c, text=f"🏎  {r.get('car') or r.get('class', '')}", font=self.F(10), fg=P_FG, bg=P_CARD,
+                 anchor="w").pack(fill="x", padx=14, pady=(2, 0))
+        if r.get("series"):
+            tk.Label(c, text=f"🏁  {r['series']}", font=self.F(9), fg=P_DIM, bg=P_CARD, anchor="w").pack(
+                fill="x", padx=14, pady=(2, 0))
+        grid = tk.Frame(c, bg=P_CARD)
+        grid.pack(fill="x", padx=14, pady=(10, 14))
+        for i in range(3):
+            grid.columnconfigure(i, weight=1, uniform="t")
+        best, sbest = r.get("best", -1) or -1, r.get("session_best", -1) or -1
+        diff = (best - sbest) if best > 0 and sbest > 0 else None
+        gain = r.get("ir_gain")
+        tiles = [
+            ("Twoje najlepsze", overlays.fmt_lap(best) if best > 0 else "–", "#3ddc84"),
+            ("Najlepsze w sesji", overlays.fmt_lap(sbest) if sbest > 0 else "–", "#c77dff"),
+            ("Różnica", "0" if diff is not None and abs(diff) < 0.0005 else (f"+{diff:.3f}" if diff else "–"),
+             P_RED if diff and diff > 0.0005 else P_FG),
+            ("Miejsce", f"{r.get('finish', '–')}  / {r.get('cars', '–')}", P_FG),
+            ("Zmiana iRatingu", "–" if gain is None else (f"▲ {gain}" if gain > 0 else (f"▼ {-gain}" if gain < 0
+                                                                                          else "0")),
+             "#3ddc84" if (gain or 0) > 0 else (P_RED if (gain or 0) < 0 else P_FG)),
+            ("Incydenty", str(r.get("inc", "–")), P_FG),
+        ]
+        for i, (label, value, col) in enumerate(tiles):
+            tile = tk.Frame(grid, bg="#0c0c0e", highlightbackground=P_LINE, highlightthickness=1)
+            tile.grid(row=i // 3, column=i % 3, sticky="nsew", padx=2, pady=2)
+            tk.Label(tile, text=label, font=self.F(8), fg=P_DIM, bg="#0c0c0e").pack(anchor="w", padx=8, pady=(6, 0))
+            tk.Label(tile, text=value, font=("Bahnschrift SemiBold", 15), fg=col, bg="#0c0c0e").pack(
+                anchor="w", padx=8, pady=(0, 6))
+        return c
+
     def _build_hero(self, parent):
         d = self.d
         hero = tk.Frame(parent, bg=P_CARD, highlightbackground=P_LINE, highlightthickness=1)
-        hero.pack(fill="x", padx=22, pady=(20, 12))
+        hero.pack(fill="x", padx=22, pady=(0, 12))
         tk.Frame(hero, bg=P_RED, width=int(4 * d)).pack(side="left", fill="y")
         left = tk.Frame(hero, bg=P_CARD)
         left.pack(side="left", fill="both", expand=True, padx=16, pady=12)
@@ -364,7 +524,8 @@ class App:
         self._spin(st, "Wierszy na klasę w Standings", "standings_rows", 5, 40)
         self._switch_row(st, "Standings: tylko moja klasa", "standings_only_my_class")
         self._switch_row(st, "Radar: pokazuj tylko gdy ktoś jest blisko", "radar_auto_hide")
-        self._switch_row(st, "Tryb demo (symulowany wyścig)", "demo", self._make_source)
+        self._switch_row(st, "Tryb demo (symulowany wyścig)", "demo",
+                         lambda: (self._make_source(), self._refresh_licenses()))
         tk.Frame(st, bg=P_CARD, height=10).pack()
 
     def _page_help(self, page):
@@ -479,8 +640,38 @@ class App:
         for ov in self.overlays:
             ov.reset_position()
 
-    # -------------------------------------------------------------------- pętla
+    # -------------------------------------------------------------------- pętle
+    def _worker(self):
+        """Wątek tła: odczyt telemetrii + rysowanie ciężkich overlayów (Standings, Relative, Zegar)."""
+        next_read = 0.0
+        while self.alive:
+            now = time.perf_counter()
+            if now >= next_read:
+                try:
+                    snap = self.source.read() if self.source else Snapshot()
+                except Exception as e:
+                    overlays.log_error("odczyt telemetrii", e)
+                    snap = Snapshot()
+                self.snap = snap
+                try:
+                    self.history.observe(snap, demo=bool(self.cfg.get("demo")))
+                except Exception as e:
+                    overlays.log_error("historia", e)
+                if self.edit and not snap.connected:
+                    self.preview_snap = self.preview.read()
+                next_read = now + (0.1 if snap.connected or self.edit else 1.0)
+
+            if self.running and not self.hidden:
+                draw = self.snap if (self.snap.connected or not self.edit) else self.preview_snap
+                for ov in self.overlays:
+                    if ov.fast or not ov.ocfg["visible"] or now < ov.next_due:
+                        continue
+                    ov.next_due = now + 1.0 / ov.hz
+                    ov.safe_update(draw)
+            time.sleep(0.01)
+
     def tick(self):
+        t0 = time.perf_counter()
         self._ticks += 1
         for hk in self.hotkeys.poll():
             if hk == "edit":
@@ -488,30 +679,13 @@ class App:
             elif hk == "hide":
                 self.set_hidden(not self.hidden)
 
-        if self._ticks >= self._next_snap:
-            try:
-                self.snap = self.source.read() if self.source else Snapshot()
-            except Exception as e:
-                overlays.log_error("odczyt telemetrii", e)
-                self.snap = Snapshot()
-            self._next_snap = self._ticks + (3 if self.snap.connected else 30)
-        snap = self.snap
-        if self._ticks % 15 == 0:
-            self._update_status(snap)
-
         active = self.running and not self.hidden
         if active:
-            preview = self.edit and not snap.connected
-            draw = self.preview.read() if preview and self._ticks % 3 == 0 else (snap if not preview else None)
-            if preview and draw is None:
-                draw = getattr(self, "_preview_snap", None) or self.preview.read()
-            if preview:
-                self._preview_snap = draw
+            preview = self.edit and not self.snap.connected
             fast = None
             for ov in self.overlays:
-                if not ov.ocfg["visible"] or self._ticks % ov.every:
-                    continue
-                if ov.fast:
+                if ov.fast and ov.ocfg["visible"] and t0 >= ov.next_due:
+                    ov.next_due = t0 + 1.0 / ov.hz - 0.004
                     if fast is None:
                         try:
                             fast = self.preview.read_fast() if preview else (
@@ -520,19 +694,31 @@ class App:
                             overlays.log_error("odczyt inputów", e)
                             fast = FastData()
                     ov.safe_update(fast)
-                else:
-                    ov.safe_update(draw)
+            for ov in self.overlays:
+                if ov.ocfg["visible"]:
+                    try:
+                        ov.present()
+                    except Exception as e:
+                        overlays.log_error(f"wyświetlanie {ov.key}", e)
 
-        if self._ticks % 60 == 0 and not self.edit:
+        if self._ticks % 30 == 0:
+            self._update_status(self.snap)
+            if self.page == "races" and self._races_shown != len(self.history.races):
+                self._fill_races()
+        if self._ticks % 240 == 0 and not self.edit:
             for ov in self.overlays:
                 ov.keep_on_top()
-        if self.dirty and self._ticks % 30 == 0:
-            save_cfg(self.cfg)
-            self.dirty = False
+        if self._ticks % 120 == 0:
+            if self.dirty:
+                save_cfg(self.cfg)
+                self.dirty = False
+            self.history.save()
 
-        self.root.after(33 if active else 100, self.tick)
+        spent = (time.perf_counter() - t0) * 1000
+        self.root.after(max(1, int((16 if active else 60) - spent)), self.tick)
 
     def _update_status(self, snap):
+        self._refresh_licenses()
         if self.iracing_error and not self.cfg.get("demo"):
             self.status.config(text="● BŁĄD", fg=P_RED)
             self.session_lbl.config(text=self.iracing_error)
@@ -564,7 +750,9 @@ class App:
                 self.stat["gain"].config(text="–", fg=P_DIM)
 
     def quit(self):
+        self.alive = False
         save_cfg(self.cfg)
+        self.history.save()
         if self.source and self.source is not self.preview:
             self.source.close()
         self.root.destroy()

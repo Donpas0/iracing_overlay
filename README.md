@@ -28,6 +28,12 @@ Domyślnie radar pokazuje się tylko, gdy ktoś jest blisko.
 
 **Zegar** – aktualna godzina, dzień i czas do końca sesji.
 
+**Ostatnie wyścigi i licencje** – zakładka w panelu. Wyścig zapisuje się sam (do `history.json`), gdy dojedziesz
+do mety z włączoną aplikacją: tor, auto, SOF, miejsce, twój najlepszy czas i najlepszy w sesji, incydenty, zmiana iR.
+Pasek licencji uzupełnia się po wejściu do sesji danej kategorii (iRacing podaje w sesji tylko bieżącą licencję).
+
+Overlaye są rysowane z wygładzaniem (Pillow) i wyświetlane z przezroczystością per piksel, Inputs i Radar do 60 kl./s.
+
 ## Plik .exe bez instalowania Pythona (GitHub buduje go za ciebie)
 
 1. Załóż darmowe konto na github.com i utwórz nowe repozytorium (**New repository**, np. `iracing-overlay`).

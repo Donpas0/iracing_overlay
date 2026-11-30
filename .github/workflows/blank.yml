@@ -13,7 +13,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Instaluj
-        run: pip install pyinstaller pyirsdk pyyaml
+        run: pip install pyinstaller pyirsdk pyyaml pillow
       - name: Buduj exe
         run: pyinstaller --noconfirm --onefile --noconsole --name iRacingOverlay --hidden-import irsdk --hidden-import yaml main.py
       - uses: actions/upload-artifact@v4
