@@ -58,7 +58,7 @@ def fmt_session_time(t: float) -> str:
 def fmt_ir(ir: int) -> str:
     if ir <= 0:
         return "-"
-    return f"{ir / 1000:.1f}k"
+    return str(int(ir))
 
 
 def fmt_delta_ir(d) -> tuple[str, str]:
@@ -554,7 +554,7 @@ class RelativeOverlay(OverlayWindow):
         rows_each = int(self.cfg.get("relative_rows", 3))
         # kolumny: poz | nr | nazwa | licencja | iR | ΔiR | luka
         c_pos, c_num, c_name = 38 * s, 44 * s, 180 * s
-        c_lic, c_ir, c_dir, c_gap = 46 * s, 44 * s, 40 * s, 58 * s
+        c_lic, c_ir, c_dir, c_gap = 46 * s, 54 * s, 40 * s, 58 * s
         width = int(c_pos + c_num + c_name + c_lic + c_ir + c_dir + c_gap + 10 * s)
 
         if not snap.connected or not snap.player:
@@ -641,7 +641,7 @@ class StandingsOverlay(OverlayWindow):
     def update(self, snap: Snapshot):
         s = self.s
         c_pos, c_gain, c_num, c_name = 38 * s, 32 * s, 44 * s, 180 * s
-        c_lic, c_ir, c_dir = 46 * s, 44 * s, 40 * s
+        c_lic, c_ir, c_dir = 46 * s, 54 * s, 40 * s
         c_last, c_best, c_gap = 80 * s, 80 * s, 70 * s
         width = int(c_pos + c_gain + c_num + c_name + c_lic + c_ir + c_dir + c_last + c_best + c_gap + 8 * s)
 
