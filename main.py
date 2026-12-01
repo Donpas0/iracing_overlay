@@ -1,11 +1,11 @@
 """
-iRacing Overlay - Standings, Relative, Inputs, Radar, Clock + iRating prediction.
+Gridline - race overlays for iRacing: Standings, Relative, Inputs, Radar, Clock, telemetry + iRating prediction.
 
 Hotkeys (work while the sim is focused):
   Ctrl+Shift+L  - edit mode: move / resize overlays
   Ctrl+Shift+H  - hide / show all overlays
 
-Uruchom:  python main.py   (albo iRacingOverlay.exe)
+Uruchom:  python main.py   (albo Gridline.exe)
           python main.py --demo
 """
 from __future__ import annotations
@@ -26,6 +26,10 @@ from history import History, CATEGORIES, demo_races, demo_licenses
 from obs import ObsServer
 import teledata
 from analysis import TelemetryPage
+import brand
+import render
+from ui_fx import Animator, Toast, hover_fade, lerp_color, ease_out, ease_in_out, pointer_inside
+from PIL import ImageTk
 import webbrowser
 
 if getattr(sys, "frozen", False):  # uruchomione jako .exe (PyInstaller)
@@ -35,20 +39,24 @@ else:
 
 
 def _data_dir() -> str:
-    """Stały folder na ustawienia (%APPDATA%\\iRacingOverlay) - wspólny dla wszystkich wersji .exe,
-    niezależnie od tego, do którego folderu pobierzesz program."""
+    """Settings folder shared by every version of the .exe: %APPDATA%\\Gridline.
+    Data from older versions (%APPDATA%\\iRacingOverlay or next to the .exe) is copied over once."""
+    import shutil
     base = os.environ.get("APPDATA") if sys.platform.startswith("win") else os.path.expanduser("~/.config")
     if not base:
         return HERE
-    d = os.path.join(base, "iRacingOverlay")
+    d = os.path.join(base, "Gridline")
     try:
-        os.makedirs(d, exist_ok=True)
-        # jednorazowe przeniesienie ustawień ze starej lokalizacji (obok .exe)
-        import shutil
-        for name in ("config.json", "history.json"):
-            old, new = os.path.join(HERE, name), os.path.join(d, name)
-            if os.path.exists(old) and not os.path.exists(new):
-                shutil.copy2(old, new)
+        if not os.path.exists(d):
+            old = os.path.join(base, "iRacingOverlay")
+            if os.path.isdir(old):
+                shutil.copytree(old, d)
+            else:
+                os.makedirs(d, exist_ok=True)
+                for name in ("config.json", "history.json"):
+                    src = os.path.join(HERE, name)
+                    if os.path.exists(src):
+                        shutil.copy2(src, os.path.join(d, name))
         return d
     except OSError:
         return HERE
@@ -56,16 +64,24 @@ def _data_dir() -> str:
 
 DATA_DIR = _data_dir()
 CFG_PATH = os.path.join(DATA_DIR, "config.json")
-overlays.LOG_PATH = os.path.join(DATA_DIR, "iRacingOverlay.log")
+overlays.LOG_PATH = os.path.join(DATA_DIR, "Gridline.log")
 HISTORY_PATH = os.path.join(DATA_DIR, "history.json")
 
-VERSION = "3.0"
+VERSION = "4.0"
 
 # kolory panelu (styl RaceLab)
 P_BG, P_TOP, P_CARD, P_LINE = "#111113", "#0a0a0b", "#19191c", "#2a2a30"
 P_SIDE, P_HOVER, P_CARD_HI = "#0d0d0f", "#1d1d21", "#202025"
 P_FG, P_DIM, P_RED, P_EDIT = "#f0f0f0", "#8a8a92", "#e10600", "#00d1ff"
 PF = "Segoe UI"
+PAGE_SUB = {
+    "overlays": "Your licenses, live session and the overlays you show on screen",
+    "races": "Saved automatically when you take the checkered flag with Gridline running",
+    "telemetry": "Compare your laps: speed, throttle, brake, steering and time delta, corner by corner",
+    "obs": "Add your overlays to OBS as browser sources with a transparent background",
+    "settings": "Tune how the overlays look and behave",
+    "help": "Hotkeys and tips for the best setup",
+}
 PFS = "Segoe UI Semibold"
 
 DEFAULT_CFG = {
@@ -158,29 +174,38 @@ def enable_dpi_awareness() -> float:
 
 
 class Switch(tk.Canvas):
-    """Przełącznik ON/OFF w stylu nowoczesnych aplikacji."""
+    """Animated ON/OFF switch."""
 
-    def __init__(self, parent, value: bool, command, bg, d=1.0):
+    def __init__(self, parent, value: bool, command, bg, d=1.0, anim=None):
         self.w, self.h = int(42 * d), int(22 * d)
         super().__init__(parent, width=self.w, height=self.h, bg=bg, highlightthickness=0, bd=0, cursor="hand2")
-        self.value, self.command = value, command
+        self.value, self.command, self.anim = value, command, anim
+        self.pos = 1.0 if value else 0.0
         self.bind("<Button-1>", self._toggle)
         self.draw()
 
     def _toggle(self, _e=None):
         self.value = not self.value
-        self.draw()
+        start, end = self.pos, (1.0 if self.value else 0.0)
+        if self.anim:
+            def step(t):
+                self.pos = start + (end - start) * t
+                self.draw()
+            self.anim.run(("switch", id(self)), 160, step)
+        else:
+            self.pos = end
+            self.draw()
         self.command(self.value)
 
     def draw(self):
         self.delete("all")
         w, h = self.w, self.h
-        col = P_RED if self.value else "#3a3a41"
+        col = lerp_color("#3a3a41", P_RED, self.pos)
         self.create_oval(0, 0, h, h, fill=col, outline="")
         self.create_oval(w - h, 0, w, h, fill=col, outline="")
         self.create_rectangle(h / 2, 0, w - h / 2, h, fill=col, outline="")
         k = h - 6
-        x = w - h + 3 if self.value else 3
+        x = 3 + (w - h) * self.pos
         self.create_oval(x, 3, x + k, 3 + k, fill="#ffffff", outline="")
 
 
@@ -198,7 +223,17 @@ class App:
             self.cfg["delta_ref_v2"] = True
 
         self.root = tk.Tk()
-        self.root.title("iRacing Overlay")
+        self.root.title(f"{brand.APP_NAME} - {brand.APP_TAGLINE}")
+        self.anim = Animator(self.root)
+        try:
+            self._icon = ImageTk.PhotoImage(brand.mark(64))
+            self.root.iconphoto(True, self._icon)
+        except Exception:
+            pass
+        try:
+            self.root.attributes("-alpha", 0.0)  # fade in once the panel is built
+        except tk.TclError:
+            pass
         self.root.configure(bg=P_BG)
         self.root.geometry(f"{int(1040 * self.d)}x{int(740 * self.d)}")
         self.root.minsize(int(940 * self.d), int(660 * self.d))
@@ -224,6 +259,7 @@ class App:
             lambda: bool(self.cfg.get("record_telemetry", True)))
         self.recorder.start()
         self._races_shown = None
+        self._races_known = None
 
         self.overlays = [cls(self.root, self.cfg, self.mark_dirty) for cls in
                          (StandingsOverlay, RelativeOverlay, InputsOverlay, RadarOverlay, ClockOverlay)]
@@ -238,6 +274,8 @@ class App:
         self.set_edit(False)
         self.alive = True
         threading.Thread(target=self._worker, daemon=True).start()
+        self.root.after(60, lambda: self.anim.run("win-fade", 320,
+                                                  lambda k: self.root.attributes("-alpha", k)))
         if self.cfg.get("autostart_layouts"):
             self.set_running(True)
         self.tick()
@@ -296,15 +334,28 @@ class App:
         side = tk.Frame(r, bg=P_SIDE, width=int(200 * d))
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
-        logo = tk.Frame(side, bg=P_SIDE)
-        logo.pack(fill="x", padx=18, pady=(22, 26))
-        tk.Label(logo, text="RACE", font=("Bahnschrift SemiBold", 20), fg=P_FG, bg=P_SIDE).pack(side="left")
-        tk.Label(logo, text="//", font=("Bahnschrift SemiBold", 20), fg=P_RED, bg=P_SIDE).pack(side="left")
-        tk.Label(logo, text="LAB", font=("Bahnschrift Light", 20), fg=P_FG, bg=P_SIDE).pack(side="left")
+        lh = int(32 * d)
+        self._logo = ImageTk.PhotoImage(brand.logo(lh, render._load("num_bold", int(24 * d)),
+                                                   render._load("light", int(24 * d))))
+        tk.Label(side, image=self._logo, bg=P_SIDE).pack(anchor="w", padx=18, pady=(24, 4))
+        tk.Label(side, text=brand.APP_TAGLINE.upper(), font=self.F(7, True), fg="#55555c", bg=P_SIDE).pack(
+            anchor="w", padx=20, pady=(0, 22))
+        self.nav_box = tk.Frame(side, bg=P_SIDE)
+        self.nav_box.pack(fill="x")
+        self.nav_ind = tk.Frame(self.nav_box, bg=P_RED, width=int(4 * d))
 
-        self.pages, self.nav = {}, {}
+        self.pages, self.nav, self.page_meta = {}, {}, {}
+        self.page = None
         content = tk.Frame(r, bg=P_BG)
         content.pack(side="left", fill="both", expand=True)
+        self.content = content
+        # page header (title + subtitle)
+        ph = tk.Frame(content, bg=P_BG)
+        ph.pack(fill="x", padx=22, pady=(18, 0))
+        self.page_title = tk.Label(ph, text="", font=self.F(18, True), fg=P_FG, bg=P_BG, anchor="w")
+        self.page_title.pack(fill="x")
+        self.page_sub = tk.Label(ph, text="", font=self.F(9), fg=P_DIM, bg=P_BG, anchor="w")
+        self.page_sub.pack(fill="x")
         self._build_licenses(content)
         self._build_hero(content)
         holder = tk.Frame(content, bg=P_BG)
@@ -318,53 +369,100 @@ class App:
                                           ("help", "Hotkeys & help", "⌨", self._page_help)):
             page = tk.Frame(holder, bg=P_BG)
             builder(page)
+            page.place_forget()
             self.pages[key] = page
-            self.nav[key] = self._nav_item(side, f"{icon}   {label}", key)
-        tk.Label(side, text=f"iRacing Overlay  v{VERSION}", font=self.F(8), fg="#55555c", bg=P_SIDE
-                 ).pack(side="bottom", anchor="w", padx=18, pady=14)
+            self.nav[key] = self._nav_item(self.nav_box, f"{icon}   {label}", key)
+            self.page_meta[key] = (label, PAGE_SUB.get(key, ""))
+        foot = tk.Frame(side, bg=P_SIDE)
+        foot.pack(side="bottom", fill="x", padx=18, pady=14)
+        tk.Label(foot, text=f"{brand.APP_NAME}  v{VERSION}", font=self.F(8, True), fg="#6a6a72", bg=P_SIDE).pack(
+            anchor="w")
+        tk.Label(foot, text="Not affiliated with iRacing.com", font=self.F(7), fg="#46464d", bg=P_SIDE).pack(
+            anchor="w")
+        self.toast = Toast(content, self.anim, d, font=self.F(10, True))
         self.show_page("overlays")
         self._refresh_bar()
 
     def _nav_item(self, side, text, key):
         row = tk.Frame(side, bg=P_SIDE, cursor="hand2")
         row.pack(fill="x")
-        mark = tk.Frame(row, bg=P_SIDE, width=int(4 * self.d))
-        mark.pack(side="left", fill="y")
-        lbl = tk.Label(row, text=text, font=self.F(11, True), fg=P_DIM, bg=P_SIDE, anchor="w", padx=16, pady=11)
+        lbl = tk.Label(row, text=text, font=self.F(11, True), fg=P_DIM, bg=P_SIDE, anchor="w", padx=22, pady=11)
         lbl.pack(side="left", fill="x", expand=True)
+        state = {"c": P_SIDE}
+
+        def fade(target, fg):
+            start = state["c"]
+
+            def step(t):
+                c = lerp_color(start, target, t)
+                state["c"] = c
+                row.config(bg=c)
+                lbl.config(bg=c)
+            self.anim.run(("nav", key), 130, step)
+            lbl.config(fg=fg)
+
         for w in (row, lbl):
             w.bind("<Button-1>", lambda _e: self.show_page(key))
-            w.bind("<Enter>", lambda _e: self._nav_paint(key, hover=True))
-            w.bind("<Leave>", lambda _e: self._nav_paint(key))
-        return row, mark, lbl
+            w.bind("<Enter>", lambda _e: key != self.page and fade(P_HOVER, P_FG))
+            w.bind("<Leave>", lambda e: key != self.page and not pointer_inside(row, e) and fade(P_SIDE, P_DIM))
+        return {"row": row, "lbl": lbl, "fade": fade}
 
-    def _nav_paint(self, key, hover=False):
-        row, mark, lbl = self.nav[key]
-        active = key == self.page
-        bg = P_HOVER if (active or hover) else P_SIDE
-        row.config(bg=bg)
-        lbl.config(bg=bg, fg=P_FG if active else (P_FG if hover else P_DIM))
-        mark.config(bg=P_RED if active else bg)
+    def _move_indicator(self, key):
+        row = self.nav[key]["row"]
+        self.nav_box.update_idletasks()
+        y1, h = row.winfo_y(), row.winfo_height()
+        ind = self.nav_ind
+        try:
+            y0 = int(ind.place_info().get("y", y1))
+        except (ValueError, TypeError):
+            y0 = y1
+        if not ind.winfo_ismapped():
+            y0 = y1
+        self.anim.run("nav-ind", 240, lambda t: ind.place(x=0, y=int(y0 + (y1 - y0) * t), height=h),
+                      ease=ease_in_out)
+        ind.lift()
 
     def show_page(self, key):
+        prev = self.page
+        if key == prev:
+            return
         self.page = key
         if key == "races":
             self._fill_races()
-        # telemetry needs the whole height -> hide licenses + session card there
+        # licenses + session card only on the dashboard (Overlays) page
         if hasattr(self, "lic_wrap"):
-            if key == "telemetry":
+            if key == "overlays":
+                if not self.hero.winfo_ismapped():
+                    self.lic_wrap.pack(fill="x", padx=22, pady=(14, 10), before=self.holder)
+                    self.hero.pack(fill="x", padx=22, pady=(0, 12), before=self.holder)
+            else:
                 self.lic_wrap.pack_forget()
                 self.hero.pack_forget()
-            elif not self.hero.winfo_ismapped():
-                self.lic_wrap.pack(fill="x", padx=22, pady=(18, 10), before=self.holder)
-                self.hero.pack(fill="x", padx=22, pady=(0, 12), before=self.holder)
         if key == "telemetry":
             self.tel_page.refresh()
-        for k, p in self.pages.items():
-            p.pack_forget()
-        self.pages[key].pack(fill="both", expand=True)
-        for k in self.nav:
-            self._nav_paint(k)
+        # nav colours + sliding indicator
+        for k, n in self.nav.items():
+            if k == key:
+                n["fade"](P_HOVER, P_FG)
+            elif k == prev:
+                n["fade"](P_SIDE, P_DIM)
+        self._move_indicator(key)
+        # header text fades in
+        title, sub = self.page_meta.get(key, (key, ""))
+        self.page_title.config(text=title)
+        self.page_sub.config(text=sub)
+        self.anim.fade("ph-title", [(self.page_title, "fg")], P_BG, P_FG, 260)
+        self.anim.fade("ph-sub", [(self.page_sub, "fg")], P_BG, P_DIM, 320)
+        # page slides in from the right
+        if prev in self.pages:
+            self.pages[prev].place_forget()
+        page = self.pages[key]
+        off = int(36 * self.d)
+        self.anim.run("page", 260, lambda t: page.place(x=int(off * (1 - t)), y=0, relwidth=1, relheight=1))
+
+    def notify(self, text, color=P_RED):
+        if hasattr(self, "toast"):
+            self.toast.show(text, color)
 
     # -------------------------------------------------------------- telemetry
     def _page_telemetry(self, page):
@@ -372,8 +470,6 @@ class App:
 
     # -------------------------------------------------------------------- OBS
     def _page_obs(self, page):
-        tk.Label(page, text="OBS / STREAM", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(
-            fill="x", pady=(0, 8))
         c = self._card(page)
         c.pack(fill="x")
         self._switch_row(c, "OBS server enabled", "obs_enabled", self._obs_restart)
@@ -430,6 +526,7 @@ class App:
         self.root.clipboard_clear()
         self.root.clipboard_append(text)
         self.obs_status.config(text=f"✓  Copied: {text}", fg="#3ddc84")
+        self.notify("✓  URL copied - paste it into an OBS Browser source", "#3ddc84")
 
     def _obs_restart(self):
         self.obs.lan = bool(self.cfg.get("obs_lan"))
@@ -488,9 +585,7 @@ class App:
     def _page_races(self, page):
         head = tk.Frame(page, bg=P_BG)
         head.pack(fill="x", pady=(0, 8))
-        tk.Label(head, text="RECENT RACES", font=self.F(9, True), fg=P_DIM, bg=P_BG).pack(side="left")
-        tk.Label(head, text="saved automatically at the finish while the app is running", font=self.F(8),
-                 fg="#55555c", bg=P_BG).pack(side="right")
+
         box = tk.Frame(page, bg=P_BG)
         box.pack(fill="both", expand=True)
         self.races_cv = tk.Canvas(box, bg=P_BG, highlightthickness=0, bd=0)
@@ -617,11 +712,10 @@ class App:
 
     def _card(self, parent):
         c = tk.Frame(parent, bg=P_CARD, highlightbackground=P_LINE, highlightthickness=1)
+        hover_fade(self.anim, [c], "highlightbackground", P_LINE, "#4a4a54", ms=160)
         return c
 
     def _page_overlays(self, page):
-        tk.Label(page, text="OVERLAYS", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
-                                                                                                pady=(0, 8))
         grid = tk.Frame(page, bg=P_BG)
         grid.pack(fill="both", expand=True)
         grid.columnconfigure(0, weight=1, uniform="c")
@@ -635,7 +729,7 @@ class App:
             tk.Label(top, text=ov.title.title(), font=self.F(12, True),
                      fg=P_FG, bg=P_CARD).pack(side="left")
             Switch(top, ov.ocfg["visible"], lambda v, o=ov: (o.set_visible(v), self._refresh_bar()),
-                   P_CARD, self.d).pack(side="right")
+                   P_CARD, self.d, self.anim).pack(side="right")
             tk.Label(c, text=ov.desc, font=self.F(9), fg=P_DIM, bg=P_CARD, anchor="w", justify="left",
                      wraplength=int(300 * self.d)).pack(fill="x", padx=14, pady=(2, 6))
             row = tk.Frame(c, bg=P_CARD)
@@ -650,8 +744,6 @@ class App:
             lbl.config(text=f"{int(sv.get() * 100)}%")
 
     def _page_settings(self, page):
-        tk.Label(page, text="SETTINGS", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
-                                                                                                  pady=(0, 8))
         st = self._card(page)
         st.pack(fill="x")
         row = tk.Frame(st, bg=P_CARD)
@@ -702,7 +794,7 @@ class App:
                     "Click Start Layouts, then Edit and arrange the overlays. Positions are saved automatically.",
                     "The iRating prediction is calculated in races only, separately for each class.",
                     f"Settings, overlay positions and history: {DATA_DIR} - shared by every version of the app.",
-                    "Problems? Error details are in iRacingOverlay.log in the same folder."):
+                    "Problems? Error details are in Gridline.log in the same folder."):
             tk.Label(c2, text="•  " + tip, font=self.F(9), fg=P_FG, bg=P_CARD, anchor="w", justify="left",
                      wraplength=int(600 * self.d)).pack(fill="x", padx=14, pady=4)
         tk.Frame(c2, bg=P_CARD, height=6).pack()
@@ -723,7 +815,7 @@ class App:
             self._set(key, v)
             if after:
                 after()
-        Switch(row, bool(self.cfg.get(key)), changed, P_CARD, self.d).pack(side="right")
+        Switch(row, bool(self.cfg.get(key)), changed, P_CARD, self.d, self.anim).pack(side="right")
 
     def _choice_row(self, parent, label, key, options, after=None):
         row = tk.Frame(parent, bg=P_CARD)
@@ -783,8 +875,7 @@ class App:
         b = tk.Label(bar, text=text, font=self.F(9, True), fg=P_FG, bg=P_LINE, padx=12, pady=6, cursor="hand2")
         b.pack(side="left", padx=(8, 0), pady=12)
         b.bind("<Button-1>", lambda _e: cmd())
-        b.bind("<Enter>", lambda _e: b.config(bg="#3a3a42"))
-        b.bind("<Leave>", lambda _e: b.config(bg=P_LINE))
+        hover_fade(self.anim, [b], "bg", P_LINE, "#3c3c45")
         return b
 
     def _refresh_bar(self):
@@ -802,7 +893,11 @@ class App:
 
     # ------------------------------------------------------------------- akcje
     def set_running(self, v: bool):
+        if v != self.running and hasattr(self, "toast"):
+            self.notify("▶  Layouts started" if v else "■  Layouts stopped", P_RED if v else "#55555c")
         self.running = v
+        if v:
+            self._pulse()
         if not v and self.edit:
             self.set_edit(False)
         for ov in self.overlays:
@@ -810,6 +905,9 @@ class App:
         self._refresh_bar()
 
     def set_edit(self, v: bool):
+        if v != self.edit and hasattr(self, "toast"):
+            self.notify("🔓  Edit mode - drag and resize overlays" if v else "🔒  Overlays locked",
+                        P_EDIT if v else P_RED)
         if v and not self.running:
             self.set_running(True)
         self.edit = v
@@ -830,6 +928,15 @@ class App:
     def reset_positions(self):
         for ov in self.overlays:
             ov.reset_position()
+        self.notify("↺  Overlay positions reset", "#55555c")
+
+    def _pulse(self):
+        """Gentle 'live' pulse on the Start/Stop button while layouts run."""
+        if not self.running or not hasattr(self, "start_btn"):
+            return
+        import math as _m
+        self.anim.run("pulse", 1400, lambda t: self.start_btn.config(
+            bg=lerp_color(P_RED, "#ff4a3a", _m.sin(_m.pi * t))), ease=lambda t: t, done=self._pulse)
 
     # -------------------------------------------------------------------- pętle
     def _worker(self):
@@ -896,6 +1003,10 @@ class App:
 
         if self._ticks % 30 == 0:
             self._update_status(self.snap)
+            if self._races_known is not None and len(self.history.races) > self._races_known:
+                r = self.history.races[0]
+                self.notify(f"⚑  Race saved: P{r.get('finish')} at {r.get('track')}", "#e8a000")
+            self._races_known = len(self.history.races)
             if self.page == "races" and self._races_shown != len(self.history.races):
                 self._fill_races()
             if self.page == "telemetry":

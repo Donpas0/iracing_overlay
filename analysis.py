@@ -49,7 +49,7 @@ class TelemetryPage:
 
         top = tk.Frame(page, bg=P.P_BG)
         top.pack(fill="x", pady=(0, 8))
-        tk.Label(top, text="TELEMETRY", font=P.F(9, True), fg=P.P_DIM, bg=P.P_BG).pack(side="left")
+        tk.Label(top, text="SESSION", font=P.F(9, True), fg=P.P_DIM, bg=P.P_BG).pack(side="left")
         self.sess_var = tk.StringVar(value="")
         self.sess_menu = tk.OptionMenu(top, self.sess_var, "")
         self.sess_menu.config(bg=P.P_LINE, fg=P.P_FG, activebackground="#3a3a42", activeforeground=P.P_FG,

@@ -1,6 +1,6 @@
-# iRacing Overlay
+# Gridline
 
-RaceLab-style overlays for iRacing: Standings, Relative, Inputs, Radar and Clock, with live iRating gain/loss prediction, a race history and OBS support.
+**Race overlays for iRacing.** Professional, RaceLab-style overlays: Standings, Relative, Inputs, Radar and Clock, with live iRating gain/loss prediction, a race history and OBS support.
 
 ## Overlays
 
@@ -20,7 +20,7 @@ Relative and Radar are hidden in qualifying by default (switch in Settings).
 
 ## Getting the .exe
 
-Every push builds `iRacingOverlay.exe` with GitHub Actions (**Actions → Build EXE → Artifacts**). No Python needed.
+Every push builds `Gridline.exe` with GitHub Actions (**Actions → Build EXE → Artifacts**). No Python needed.
 If Windows SmartScreen warns about an unknown publisher: **More info → Run anyway**.
 
 Have Python? `build_exe.bat` builds the same file into `dist\`.
@@ -37,7 +37,7 @@ Overlays are not visible in **exclusive fullscreen**. Run iRacing in **borderles
 
 **Ctrl+Shift+H** hides/shows all overlays. **Reset positions** brings back the defaults.
 
-Settings, overlay positions and race history are stored in `%APPDATA%\iRacingOverlay` – shared by every version of the .exe. Errors are logged to `iRacingOverlay.log` in the same folder.
+Settings, overlay positions and race history are stored in `%APPDATA%\Gridline` – shared by every version of the .exe. Errors are logged to `Gridline.log` in the same folder.
 
 ## OBS (streaming / recording)
 
@@ -54,7 +54,7 @@ The license bar fills in when you join a session in each category (iRacing only 
 
 ## Telemetry analysis
 
-The app records your car at 60 Hz in the background (speed, throttle, brake, clutch, steering, gear, RPM, g-forces, heading) and saves every completed lap to `%APPDATA%\iRacingOverlay\telemetry`. Laps with an off-track or pit-road moment are marked invalid.
+The app records your car at 60 Hz in the background (speed, throttle, brake, clutch, steering, gear, RPM, g-forces, heading) and saves every completed lap to `%APPDATA%\Gridline\telemetry`. Laps with an off-track or pit-road moment are marked invalid.
 
 **Telemetry tab:** pick a session, click a lap to compare it (B, orange) with the reference lap (A, cyan – the best valid lap by default, double-click another lap to change it).
 - Charts vs distance: time delta, speed, throttle %, brake %, steering angle, gear. Hover to see exact values.
@@ -79,3 +79,6 @@ iRacing does not publish its formula. The app uses the community formula (the sa
 | `irating.py` | iRating prediction and SOF |
 | `history.py` | race history and licenses |
 | `obs.py` | local server for OBS browser sources |
+
+
+_Gridline is not affiliated with or endorsed by iRacing.com Motorsport Simulations._

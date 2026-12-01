@@ -41,7 +41,7 @@ SINGLE_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>{title}
 <style>{style}</style></head><body><img id="i"><script>{js}follow(document.getElementById('i'),'{key}');</script>
 </body></html>"""
 
-STREAM_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>iRacing Overlay - stream</title>
+STREAM_HTML = """<!DOCTYPE html><html><head><meta charset="utf-8"><title>Gridline - stream</title>
 <style>{style} #c{{position:relative}} #c img{{position:absolute}}</style></head><body><div id="c"></div>
 <script>{js}
 const c=document.getElementById('c'); const imgs={{}};
@@ -149,9 +149,9 @@ class ObsServer:
         sw, sh = self.get_screen()
         rows = "".join(f'<li><a href="/overlay/{o.key}">{o.title.title()}</a> - '
                        f'<code>{self.url("overlay/" + o.key)}</code></li>' for o in ovs)
-        return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>iRacing Overlay - OBS</title>"
+        return (f"<!DOCTYPE html><html><head><meta charset='utf-8'><title>Gridline - OBS</title>"
                 f"<style>body{{font-family:Segoe UI,sans-serif;background:#111;color:#eee;padding:24px}}"
-                f"a{{color:#ff4b45}}code{{color:#aaa}}</style></head><body><h2>iRacing Overlay - OBS</h2>"
+                f"a{{color:#ff4b45}}code{{color:#aaa}}</style></head><body><h2>Gridline - OBS</h2>"
                 f"<p>All overlays in one source ({sw}×{sh}): <a href='/stream'>/stream</a></p>"
                 f"<ul>{rows}</ul></body></html>")
 
