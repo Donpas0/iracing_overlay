@@ -50,7 +50,7 @@ The background is transparent. Overlays are sent to OBS even when hidden on your
 ## Recent races and licenses
 
 A race is saved automatically when you take the checkered flag with the app running: track, car, series, SOF, finishing position, your best lap vs. session best, incidents and iRating change (predicted at the finish).
-Click the license bar on **Main** (or ✎ Edit) to enter all your licenses once; Gridline then keeps each one up to date automatically whenever you drive a session in that category. (Fetching them online needs an iRacing Data API OAuth client ID, and iRacing has paused issuing new ones.)
+The license bar fills in when you join a session in each category (iRacing only exposes the current category's license in a session).
 
 ## Telemetry analysis
 

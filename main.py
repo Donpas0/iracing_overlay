@@ -620,16 +620,10 @@ class App:
         wrap = tk.Frame(parent, bg=P_BG)
         wrap.pack(fill="x", pady=(0, 12))
         self.lic_wrap = wrap
-        head = tk.Frame(wrap, bg=P_BG)
-        head.pack(fill="x", pady=(0, 6))
-        tk.Label(head, text="LICENSES", font=self.F(9, True), fg=P_DIM, bg=P_BG).pack(side="left")
-        edit = tk.Label(head, text="✎  Edit", font=self.F(9, True), fg=P_RED, bg=P_BG, cursor="hand2")
-        edit.pack(side="right")
-        edit.bind("<Button-1>", lambda _e: self.edit_licenses())
-        hover_fade(self.anim, [edit], "fg", P_RED, "#ff6a5a")
-        bar = tk.Frame(wrap, bg="#0b0b0d", highlightbackground=P_LINE, highlightthickness=1, cursor="hand2")
+        tk.Label(wrap, text="LICENSES", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
+                                                                                                pady=(0, 6))
+        bar = tk.Frame(wrap, bg="#0b0b0d", highlightbackground=P_LINE, highlightthickness=1)
         bar.pack(fill="x")
-        hover_fade(self.anim, [bar], "highlightbackground", P_LINE, "#4a4a54", ms=160)
         self.lic_widgets = {}
         for i, (key, name, short) in enumerate(CATEGORIES):
             cell = tk.Frame(bar, bg="#0b0b0d")
@@ -645,102 +639,7 @@ class App:
             ir = tk.Label(row, text="", font=("Bahnschrift", 11), fg=P_DIM, bg="#0b0b0d")
             ir.pack(side="left")
             self.lic_widgets[key] = (letter, sr, ir)
-            for w in (cell, row, letter, sr, ir) + tuple(cell.winfo_children()):
-                w.bind("<Button-1>", lambda _e: self.edit_licenses())
-        bar.bind("<Button-1>", lambda _e: self.edit_licenses())
         self._refresh_licenses()
-
-    def edit_licenses(self):
-        """Dialog to enter licenses once - later they update automatically from your sessions."""
-        if getattr(self, "_lic_dlg", None) is not None and self._lic_dlg.winfo_exists():
-            self._lic_dlg.lift()
-            return
-        d = self.d
-        dlg = tk.Toplevel(self.root, bg=P_BG)
-        self._lic_dlg = dlg
-        dlg.title("Gridline - licenses")
-        dlg.transient(self.root)
-        dlg.resizable(False, False)
-        tk.Frame(dlg, bg=P_RED, height=int(3 * d)).pack(fill="x")
-        tk.Label(dlg, text="Your licenses", font=self.F(15, True), fg=P_FG, bg=P_BG).pack(anchor="w", padx=20,
-                                                                                        pady=(16, 0))
-        tk.Label(dlg, text="Enter them once (from your iRacing profile). Gridline keeps them up to date "
-                           "automatically whenever you drive a session in that category.", font=self.F(9),
-                 fg=P_DIM, bg=P_BG, wraplength=int(460 * d), justify="left").pack(anchor="w", padx=20, pady=(2, 12))
-        card = tk.Frame(dlg, bg=P_CARD, highlightbackground=P_LINE, highlightthickness=1)
-        card.pack(fill="x", padx=20)
-        hdr = tk.Frame(card, bg=P_CARD)
-        hdr.pack(fill="x", padx=14, pady=(10, 2))
-        for txt, w in (("CATEGORY", 14), ("CLASS", 8), ("SAFETY RATING", 13), ("iRATING", 8)):
-            tk.Label(hdr, text=txt, font=self.F(7, True), fg=P_DIM, bg=P_CARD, width=w, anchor="w").pack(side="left")
-        entries = {}
-        cur = self.history.licenses
-        for key, name, _ in CATEGORIES:
-            v = cur.get(key) or {}
-            parts = (v.get("lic") or "").split()
-            row = tk.Frame(card, bg=P_CARD)
-            row.pack(fill="x", padx=14, pady=4)
-            tk.Label(row, text=name, font=self.F(10, True), fg=P_FG, bg=P_CARD, width=14, anchor="w").pack(side="left")
-            lv = tk.StringVar(value=(parts[0][:1].upper() if parts else "R"))
-            om = tk.OptionMenu(row, lv, "R", "D", "C", "B", "A", "P")
-            om.config(bg=P_LINE, fg=P_FG, activebackground="#3a3a42", activeforeground=P_FG, highlightthickness=0,
-                      relief="flat", bd=0, width=3, font=("Bahnschrift SemiBold", 10))
-            om["menu"].config(bg=P_CARD, fg=P_FG, activebackground=P_RED)
-            om.pack(side="left", padx=(0, 24))
-            sv = tk.StringVar(value=parts[1] if len(parts) > 1 else "")
-            iv = tk.StringVar(value=str(v.get("ir") or ""))
-            for var, w, padr in ((sv, 8, 34), (iv, 8, 0)):
-                tk.Entry(row, textvariable=var, width=w, font=("Bahnschrift", 11), bg="#0b0b0d", fg=P_FG,
-                         insertbackground=P_FG, relief="flat", highlightthickness=1, highlightbackground=P_LINE,
-                         highlightcolor=P_RED).pack(side="left", padx=(0, padr), ipady=3)
-            entries[key] = (lv, sv, iv)
-        tk.Frame(card, bg=P_CARD, height=8).pack()
-        msg = tk.Label(dlg, text="", font=self.F(9, True), fg=P_RED, bg=P_BG)
-        msg.pack(anchor="w", padx=20, pady=(6, 0))
-
-        def save():
-            import time as _t
-            new = {}
-            for key, (lv, sv, iv) in entries.items():
-                s, i = sv.get().strip().replace(",", "."), iv.get().strip()
-                if not s and not i:
-                    continue
-                try:
-                    srf = float(s or 0)
-                    irv = int(float(i or 0))
-                    if not (0 <= srf <= 4.99) or not (0 <= irv <= 15000):
-                        raise ValueError
-                except ValueError:
-                    msg.config(text=f"Check the values for {dict((k, n) for k, n, _ in CATEGORIES)[key]} "
-                                    "(SR 0.00-4.99, iRating 0-15000)")
-                    return
-                new[key] = {"lic": f"{lv.get()} {srf:.2f}", "ir": irv, "t": int(_t.time()), "manual": True}
-            for k, v in new.items():
-                self.history.licenses[k] = v
-            self.history.changed = True
-            self.history.save()
-            self._refresh_licenses()
-            dlg.destroy()
-            self.notify("✓  Licenses saved", "#3ddc84")
-
-        btns = tk.Frame(dlg, bg=P_BG)
-        btns.pack(fill="x", padx=20, pady=(8, 18))
-        for text, cmd, bg in (("Save", save, P_RED), ("Cancel", dlg.destroy, P_LINE)):
-            b = tk.Label(btns, text=text, font=self.F(10, True), fg="#ffffff", bg=bg, padx=18, pady=7,
-                         cursor="hand2")
-            b.pack(side="right", padx=(8, 0))
-            b.bind("<Button-1>", lambda _e, cmd=cmd: cmd())
-        dlg.bind("<Return>", lambda _e: save())
-        dlg.bind("<Escape>", lambda _e: dlg.destroy())
-        try:
-            dlg.iconphoto(False, self._icon)
-        except Exception:
-            pass
-        dlg.update_idletasks()
-        x = self.root.winfo_rootx() + (self.root.winfo_width() - dlg.winfo_width()) // 2
-        y = self.root.winfo_rooty() + (self.root.winfo_height() - dlg.winfo_height()) // 3
-        dlg.geometry(f"+{max(0, x)}+{max(0, y)}")
-        dlg.grab_set()
 
     def _refresh_licenses(self):
         lic = demo_licenses() if self.cfg.get("demo") and not self.history.licenses else self.history.licenses
@@ -748,7 +647,7 @@ class App:
             v = lic.get(key)
             if not v:
                 letter.config(text="–", bg="#2a2a30")
-                sr.config(text="click to add", fg="#55555c", font=self.F(8))
+                sr.config(text="no data", fg="#55555c", font=self.F(8))
                 ir.config(text="")
                 continue
             parts = (v.get("lic") or "R 0.00").split()
