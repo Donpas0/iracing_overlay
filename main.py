@@ -29,6 +29,7 @@ from analysis import TelemetryPage
 import brand
 import render
 from ui_fx import Animator, Toast, hover_fade, lerp_color, ease_out, ease_in_out, pointer_inside
+from fx_menu import Lightning, Splash, scan_wipe, stagger_flash
 from PIL import ImageTk
 import webbrowser
 
@@ -91,6 +92,8 @@ DEFAULT_CFG = {
     "autostart_layouts": False,
     "record_telemetry": True,
     "inputs_delta": True,
+    "intro_animation": True,
+    "menu_effects": True,
     "delta_ref": "session",
     "obs_enabled": True,
     "obs_port": 8186,
@@ -276,6 +279,11 @@ class App:
         threading.Thread(target=self._worker, daemon=True).start()
         self.root.after(60, lambda: self.anim.run("win-fade", 320,
                                                   lambda k: self.root.attributes("-alpha", k)))
+        if self.cfg.get("intro_animation", True):
+            self.splash = Splash(self.root, self.anim, self.d, VERSION)
+        self.lightning = Lightning(
+            self.root, lambda: [self.side, self.content, self.holder, self.pages.get(self.page)], self.d,
+            intensity=0.55, enabled=self._fx_allowed)
         if self.cfg.get("autostart_layouts"):
             self.set_running(True)
         self.tick()
@@ -331,9 +339,10 @@ class App:
         self.start_btn.bind("<Button-1>", lambda _e: self.set_running(not self.running))
 
         # ---------------- menu boczne
-        side = tk.Frame(r, bg=P_SIDE, width=int(200 * d))
+        side = tk.Canvas(r, bg=P_SIDE, width=int(200 * d), highlightthickness=0, bd=0)
         side.pack(side="left", fill="y")
         side.pack_propagate(False)
+        self.side = side
         lh = int(32 * d)
         self._logo = ImageTk.PhotoImage(brand.logo(lh, render._load("num_bold", int(24 * d)),
                                                    render._load("light", int(24 * d))))
@@ -345,8 +354,9 @@ class App:
         self.nav_ind = tk.Frame(self.nav_box, bg=P_RED, width=int(4 * d))
 
         self.pages, self.nav, self.page_meta = {}, {}, {}
+        self.page_order, self._cards, self._building = [], {}, None
         self.page = None
-        content = tk.Frame(r, bg=P_BG)
+        content = tk.Canvas(r, bg=P_BG, highlightthickness=0, bd=0)
         content.pack(side="left", fill="both", expand=True)
         self.content = content
         # page header (title + subtitle)
@@ -358,7 +368,7 @@ class App:
         self.page_sub.pack(fill="x")
         self._build_licenses(content)
         self._build_hero(content)
-        holder = tk.Frame(content, bg=P_BG)
+        holder = tk.Canvas(content, bg=P_BG, highlightthickness=0, bd=0)
         holder.pack(fill="both", expand=True, padx=22, pady=(4, 10))
         self.holder = holder
         for key, label, icon, builder in (("overlays", "Overlays", "◧", self._page_overlays),
@@ -367,9 +377,12 @@ class App:
                                           ("obs", "OBS / Stream", "⦿", self._page_obs),
                                           ("settings", "Settings", "⚙", self._page_settings),
                                           ("help", "Hotkeys & help", "⌨", self._page_help)):
-            page = tk.Frame(holder, bg=P_BG)
+            page = tk.Canvas(holder, bg=P_BG, highlightthickness=0, bd=0)
+            self._building = key
             builder(page)
+            self._building = None
             page.place_forget()
+            self.page_order.append(key)
             self.pages[key] = page
             self.nav[key] = self._nav_item(self.nav_box, f"{icon}   {label}", key)
             self.page_meta[key] = (label, PAGE_SUB.get(key, ""))
@@ -401,8 +414,15 @@ class App:
             self.anim.run(("nav", key), 130, step)
             lbl.config(fg=fg)
 
+        def click(_e):
+            if key != self.page and self.cfg.get("menu_effects", True):
+                self.anim.run(("nav", key), 380, lambda t: (row.config(bg=lerp_color("#5a0d08", P_HOVER, t)),
+                                                            lbl.config(bg=lerp_color("#5a0d08", P_HOVER, t))))
+                state["c"] = P_HOVER
+            self.show_page(key)
+
         for w in (row, lbl):
-            w.bind("<Button-1>", lambda _e: self.show_page(key))
+            w.bind("<Button-1>", click)
             w.bind("<Enter>", lambda _e: key != self.page and fade(P_HOVER, P_FG))
             w.bind("<Leave>", lambda e: key != self.page and not pointer_inside(row, e) and fade(P_SIDE, P_DIM))
         return {"row": row, "lbl": lbl, "fade": fade}
@@ -441,9 +461,13 @@ class App:
         if key == "telemetry":
             self.tel_page.refresh()
         # nav colours + sliding indicator
+        fx = self.cfg.get("menu_effects", True)
         for k, n in self.nav.items():
             if k == key:
-                n["fade"](P_HOVER, P_FG)
+                if not fx:
+                    n["fade"](P_HOVER, P_FG)
+                else:
+                    n["lbl"].config(fg=P_FG)
             elif k == prev:
                 n["fade"](P_SIDE, P_DIM)
         self._move_indicator(key)
@@ -457,8 +481,19 @@ class App:
         if prev in self.pages:
             self.pages[prev].place_forget()
         page = self.pages[key]
-        off = int(36 * self.d)
-        self.anim.run("page", 260, lambda t: page.place(x=int(off * (1 - t)), y=0, relwidth=1, relheight=1))
+        forward = prev is None or self.page_order.index(key) >= self.page_order.index(prev)
+        off = int((60 if fx else 36) * self.d) * (1 if forward else -1)
+        self.anim.run("page", 300 if fx else 260,
+                      lambda t: page.place(x=int(off * (1 - t)), y=0, relwidth=1, relheight=1))
+        if fx and prev is not None:
+            scan_wipe(self.holder, self.anim, self.d, left_to_right=forward)
+            stagger_flash(self.root, self.anim, [c for c in self._cards.get(key, []) if c.winfo_exists()][:12],
+                          P_RED, P_LINE)
+
+    def _fx_allowed(self):
+        splash = getattr(self, "splash", None)
+        intro_running = splash is not None and not splash.done
+        return bool(self.cfg.get("menu_effects", True)) and self.root.state() == "normal" and not intro_running
 
     def notify(self, text, color=P_RED):
         if hasattr(self, "toast"):
@@ -618,6 +653,7 @@ class App:
     def _fill_races(self):
         for w in self.races_inner.winfo_children():
             w.destroy()
+        self._cards["races"] = []
         races = self.history.races or (demo_races() if self.cfg.get("demo") else [])
         self._races_shown = len(self.history.races)
         if not races:
@@ -713,6 +749,7 @@ class App:
     def _card(self, parent):
         c = tk.Frame(parent, bg=P_CARD, highlightbackground=P_LINE, highlightthickness=1)
         hover_fade(self.anim, [c], "highlightbackground", P_LINE, "#4a4a54", ms=160)
+        self._cards.setdefault(self._building or self.page, []).append(c)
         return c
 
     def _page_overlays(self, page):
@@ -743,34 +780,60 @@ class App:
             sv.trace_add("write", lambda *_, sv=sv, lbl=lbl: lbl.config(text=f"{int(sv.get() * 100)}%"))
             lbl.config(text=f"{int(sv.get() * 100)}%")
 
+    def _section(self, parent, title):
+        c = self._card(parent)
+        head = tk.Frame(c, bg=P_CARD)
+        head.pack(fill="x", padx=14, pady=(12, 4))
+        tk.Frame(head, bg=P_RED, width=int(3 * self.d), height=int(14 * self.d)).pack(side="left", padx=(0, 8))
+        tk.Label(head, text=title, font=self.F(9, True), fg=P_DIM, bg=P_CARD).pack(side="left")
+        return c
+
     def _page_settings(self, page):
-        st = self._card(page)
-        st.pack(fill="x")
-        row = tk.Frame(st, bg=P_CARD)
-        row.pack(fill="x", padx=14, pady=(12, 4))
-        tk.Label(row, text="Overlay opacity", font=self.F(10), fg=P_FG, bg=P_CARD, width=24,
-                 anchor="w").pack(side="left")
+        grid = tk.Frame(page, bg=P_BG)
+        grid.pack(fill="both", expand=True)
+        grid.columnconfigure(0, weight=1, uniform="s")
+        grid.columnconfigure(1, weight=1, uniform="s")
+        left = tk.Frame(grid, bg=P_BG)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
+        right = tk.Frame(grid, bg=P_BG)
+        right.grid(row=0, column=1, sticky="nsew", padx=(6, 0))
+
+        ov = self._section(left, "OVERLAYS")
+        ov.pack(fill="x")
+        row = tk.Frame(ov, bg=P_CARD)
+        row.pack(fill="x", padx=14, pady=(6, 4))
+        tk.Label(row, text="Opacity", font=self.F(10), fg=P_FG, bg=P_CARD).pack(side="left")
         op = tk.DoubleVar(value=self.cfg["opacity"])
 
         def op_changed(_=None):
             self._set("opacity", round(op.get(), 2))
-            for ov in self.overlays:
-                ov.apply_style()
+            for o in self.overlays:
+                o.apply_style()
         self._slider(row, op, 0.3, 1.0, op_changed)
-        self._spin(st, "Cars ahead / behind in Relative", "relative_rows", 1, 6)
-        self._spin(st, "Rows per class in Standings", "standings_rows", 5, 40)
-        self._switch_row(st, "Standings: my class only", "standings_only_my_class")
-        self._switch_row(st, "Radar: show only when a car is close", "radar_auto_hide")
-        self._switch_row(st, "Hide Relative and Radar in qualifying", "hide_in_quali")
-        self._switch_row(st, "Start layouts automatically when the app opens", "autostart_layouts")
-        self._switch_row(st, "Record telemetry for the Telemetry tab", "record_telemetry")
-        self._switch_row(st, "Inputs: show live delta bar", "inputs_delta")
-        self._choice_row(st, "Delta reference", "delta_ref",
-                         [("best", "My best lap (session)"), ("session", "Session best lap"),
+        self._spin(ov, "Cars ahead / behind in Relative", "relative_rows", 1, 6)
+        self._spin(ov, "Rows per class in Standings", "standings_rows", 5, 40)
+        self._switch_row(ov, "Standings: my class only", "standings_only_my_class")
+        self._switch_row(ov, "Hide Relative and Radar in qualifying", "hide_in_quali")
+        self._switch_row(ov, "Radar: only when a car is close", "radar_auto_hide")
+        tk.Frame(ov, bg=P_CARD, height=8).pack()
+
+        dl = self._section(right, "INPUTS & DELTA")
+        dl.pack(fill="x")
+        self._switch_row(dl, "Show live delta bar", "inputs_delta")
+        self._choice_row(dl, "Delta to", "delta_ref",
+                         [("session", "Fastest lap in this session"), ("best", "My best lap in this session"),
                           ("optimal", "My optimal lap (best sectors)")], self._apply_delta_ref)
-        self._switch_row(st, "Demo mode (simulated race)", "demo",
+        tk.Frame(dl, bg=P_CARD, height=8).pack()
+
+        app = self._section(right, "APP")
+        app.pack(fill="x", pady=(12, 0))
+        self._switch_row(app, "Start layouts when Gridline opens", "autostart_layouts")
+        self._switch_row(app, "Record telemetry (Telemetry tab)", "record_telemetry")
+        self._switch_row(app, "Intro animation on start", "intro_animation")
+        self._switch_row(app, "Menu effects (transitions, lightning)", "menu_effects")
+        self._switch_row(app, "Demo mode (simulated race)", "demo",
                          lambda: (self._make_source(), self._refresh_licenses()))
-        tk.Frame(st, bg=P_CARD, height=10).pack()
+        tk.Frame(app, bg=P_CARD, height=8).pack()
 
     def _page_help(self, page):
         tk.Label(page, text="HOTKEYS", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(
@@ -809,13 +872,21 @@ class App:
     def _switch_row(self, parent, label, key, after=None):
         row = tk.Frame(parent, bg=P_CARD)
         row.pack(fill="x", padx=14, pady=5)
-        tk.Label(row, text=label, font=self.F(10), fg=P_FG, bg=P_CARD).pack(side="left")
+        lbl = tk.Label(row, text=label, font=self.F(10), fg=P_FG, bg=P_CARD)
+        lbl.pack(side="left")
+
+        sw_holder = {}
 
         def changed(v):
             self._set(key, v)
+            if self.cfg.get("menu_effects", True):
+                widgets = [(row, "bg"), (lbl, "bg")] + ([(sw_holder["sw"], "bg")] if "sw" in sw_holder else [])
+                self.anim.fade(("rowflash", id(row)), widgets, "#3a0d09" if v else "#26262b", P_CARD, 480)
             if after:
                 after()
-        Switch(row, bool(self.cfg.get(key)), changed, P_CARD, self.d, self.anim).pack(side="right")
+        sw = Switch(row, bool(self.cfg.get(key)), changed, P_CARD, self.d, self.anim)
+        sw.pack(side="right")
+        sw_holder["sw"] = sw
 
     def _choice_row(self, parent, label, key, options, after=None):
         row = tk.Frame(parent, bg=P_CARD)
