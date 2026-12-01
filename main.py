@@ -456,9 +456,24 @@ class App:
             return
         self.page = key
         fx = bool(self.cfg.get("menu_effects", True)) and prev is not None
+        # a previous transition still running? remove its overlay first, so it never ends up
+        # stuck on screen or inside the next screenshot
+        import time as _time
+        now = _time.perf_counter()
+        rapid = now - getattr(self, "_last_switch", 0.0) < 0.35
+        self._last_switch = now
+        old_ov = getattr(self, "_wipe_ov", None)
+        if old_ov is not None:
+            self.anim.cancel(("wipe", id(self.holder)))
+            try:
+                old_ov.destroy()
+            except tk.TclError:
+                pass
+            self._wipe_ov = None
+            self.holder.update_idletasks()
         # screenshot of the old page for the wipe transition (taken before anything changes)
         shot = None
-        if fx and prev in self.pages:
+        if fx and not rapid and prev in self.pages:
             try:
                 from PIL import ImageGrab
                 h = self.holder
@@ -498,18 +513,23 @@ class App:
             self.page_sub.config(fg=lerp_color(P_BG, P_DIM, t)),
             self.page_sub.pack_configure(padx=(int(dx * 1.6 * (1 - t)), 0))))
         # swap pages
-        if prev in self.pages:
-            self.pages[prev].place_forget()
+        self.anim.cancel("page")
+        for k, p in self.pages.items():
+            if k != key:
+                p.place_forget()
         page = self.pages[key]
         forward = prev is None or self.page_order.index(key) >= self.page_order.index(prev)
         if shot is not None:
             page.place(x=0, y=0, relwidth=1, relheight=1)
             try:
-                wipe_transition(self.holder, shot, self.anim, self.d, forward=forward)
+                self._wipe_ov = wipe_transition(self.holder, shot, self.anim, self.d, forward=forward)
             except Exception as e:
                 overlays.log_error("transition", e)
             stagger_flash(self.root, self.anim, [c for c in self._cards.get(key, []) if c.winfo_exists()][:10],
                           "#7a0d08", P_LINE, delay=70, ms=700)
+        elif rapid:
+            self.anim.cancel("page")
+            page.place(x=0, y=0, relwidth=1, relheight=1)   # fast clicking: switch instantly
         else:
             off = int(36 * self.d) * (1 if forward else -1)
             self.anim.run("page", 260, lambda t: page.place(x=int(off * (1 - t)), y=0, relwidth=1, relheight=1))

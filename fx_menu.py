@@ -488,3 +488,4 @@ def wipe_transition(holder: tk.Misc, shot: Image.Image, anim, d=1.0, forward=Tru
         ov.itemconfig(img, image=photos[min(3, int(t * 4))])
 
     anim.run(("wipe", id(holder)), ms, step, ease=ease_in_out, done=ov.destroy)
+    return ov
