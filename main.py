@@ -29,7 +29,7 @@ from analysis import TelemetryPage
 import brand
 import render
 from ui_fx import Animator, Toast, hover_fade, lerp_color, ease_out, ease_in_out, pointer_inside
-from fx_menu import Lightning, Splash, scan_wipe, stagger_flash
+from fx_menu import Lightning, Splash, Banner, scan_wipe, stagger_flash, wipe_transition
 from PIL import ImageTk
 import webbrowser
 
@@ -76,6 +76,7 @@ P_SIDE, P_HOVER, P_CARD_HI = "#0d0d0f", "#1d1d21", "#202025"
 P_FG, P_DIM, P_RED, P_EDIT = "#f0f0f0", "#8a8a92", "#e10600", "#00d1ff"
 PF = "Segoe UI"
 PAGE_SUB = {
+    "main": "Your licenses and latest races at a glance",
     "overlays": "Your licenses, live session and the overlays you show on screen",
     "races": "Saved automatically when you take the checkered flag with Gridline running",
     "telemetry": "Compare your laps: speed, throttle, brake, steering and time delta, corner by corner",
@@ -288,8 +289,8 @@ class App:
                 self.splash = None
         try:
             self.lightning = Lightning(
-                self.root, lambda: [self.side, self.content, self.holder, self.pages.get(self.page)], self.d,
-                intensity=0.55, enabled=self._fx_allowed)
+                self.root, lambda: [self.side, self.side, self.content, self.pages.get(self.page)], self.d,
+                intensity=0.7, enabled=self._fx_allowed)
         except Exception as e:
             overlays.log_error("lightning", e)
         if self.cfg.get("autostart_layouts"):
@@ -374,12 +375,11 @@ class App:
         self.page_title.pack(fill="x")
         self.page_sub = tk.Label(ph, text="", font=self.F(9), fg=P_DIM, bg=P_BG, anchor="w")
         self.page_sub.pack(fill="x")
-        self._build_licenses(content)
-        self._build_hero(content)
         holder = tk.Canvas(content, bg=P_BG, highlightthickness=0, bd=0)
         holder.pack(fill="both", expand=True, padx=22, pady=(4, 10))
         self.holder = holder
-        for key, label, icon, builder in (("overlays", "Overlays", "◧", self._page_overlays),
+        for key, label, icon, builder in (("main", "Main", "⌂", self._page_main),
+                                          ("overlays", "Overlays", "◧", self._page_overlays),
                                           ("races", "Recent races", "⚑", self._page_races),
                                           ("telemetry", "Telemetry", "∿", self._page_telemetry),
                                           ("obs", "OBS / Stream", "⦿", self._page_obs),
@@ -401,7 +401,7 @@ class App:
         tk.Label(foot, text="Not affiliated with iRacing.com", font=self.F(7), fg="#46464d", bg=P_SIDE).pack(
             anchor="w")
         self.toast = Toast(content, self.anim, d, font=self.F(10, True))
-        self.show_page("overlays")
+        self.show_page("main")
         self._refresh_bar()
 
     def _nav_item(self, side, text, key):
@@ -455,21 +455,28 @@ class App:
         if key == prev:
             return
         self.page = key
+        fx = bool(self.cfg.get("menu_effects", True)) and prev is not None
+        # screenshot of the old page for the wipe transition (taken before anything changes)
+        shot = None
+        if fx and prev in self.pages:
+            try:
+                from PIL import ImageGrab
+                h = self.holder
+                h.update_idletasks()
+                x, y, w, hh = h.winfo_rootx(), h.winfo_rooty(), h.winfo_width(), h.winfo_height()
+                if w > 20 and hh > 20:
+                    shot = ImageGrab.grab(bbox=(x, y, x + w, y + hh), all_screens=True).convert("RGB")
+                    if shot.size != (w, hh):
+                        shot = shot.resize((w, hh))
+            except Exception:
+                shot = None
         if key == "races":
             self._fill_races()
-        # licenses + session card only on the dashboard (Overlays) page
-        if hasattr(self, "lic_wrap"):
-            if key == "overlays":
-                if not self.hero.winfo_ismapped():
-                    self.lic_wrap.pack(fill="x", padx=22, pady=(14, 10), before=self.holder)
-                    self.hero.pack(fill="x", padx=22, pady=(0, 12), before=self.holder)
-            else:
-                self.lic_wrap.pack_forget()
-                self.hero.pack_forget()
+        if key == "main" and getattr(self, "_main_races_n", None) != len(self.history.races):
+            self._fill_main_races()
         if key == "telemetry":
             self.tel_page.refresh()
         # nav colours + sliding indicator
-        fx = self.cfg.get("menu_effects", True)
         for k, n in self.nav.items():
             if k == key:
                 if not fx:
@@ -479,24 +486,33 @@ class App:
             elif k == prev:
                 n["fade"](P_SIDE, P_DIM)
         self._move_indicator(key)
-        # header text fades in
+        # header: title slides in from the left and fades in
         title, sub = self.page_meta.get(key, (key, ""))
         self.page_title.config(text=title)
         self.page_sub.config(text=sub)
-        self.anim.fade("ph-title", [(self.page_title, "fg")], P_BG, P_FG, 260)
-        self.anim.fade("ph-sub", [(self.page_sub, "fg")], P_BG, P_DIM, 320)
-        # page slides in from the right
+        dx = int(18 * self.d)
+        self.anim.run("ph-title", 380, lambda t: (
+            self.page_title.config(fg=lerp_color(P_BG, P_FG, t)),
+            self.page_title.pack_configure(padx=(int(dx * (1 - t)), 0))))
+        self.anim.run("ph-sub", 460, lambda t: (
+            self.page_sub.config(fg=lerp_color(P_BG, P_DIM, t)),
+            self.page_sub.pack_configure(padx=(int(dx * 1.6 * (1 - t)), 0))))
+        # swap pages
         if prev in self.pages:
             self.pages[prev].place_forget()
         page = self.pages[key]
         forward = prev is None or self.page_order.index(key) >= self.page_order.index(prev)
-        off = int((60 if fx else 36) * self.d) * (1 if forward else -1)
-        self.anim.run("page", 300 if fx else 260,
-                      lambda t: page.place(x=int(off * (1 - t)), y=0, relwidth=1, relheight=1))
-        if fx and prev is not None:
-            scan_wipe(self.holder, self.anim, self.d, left_to_right=forward)
-            stagger_flash(self.root, self.anim, [c for c in self._cards.get(key, []) if c.winfo_exists()][:12],
-                          P_RED, P_LINE)
+        if shot is not None:
+            page.place(x=0, y=0, relwidth=1, relheight=1)
+            try:
+                wipe_transition(self.holder, shot, self.anim, self.d, forward=forward)
+            except Exception as e:
+                overlays.log_error("transition", e)
+            stagger_flash(self.root, self.anim, [c for c in self._cards.get(key, []) if c.winfo_exists()][:10],
+                          "#7a0d08", P_LINE, delay=70, ms=700)
+        else:
+            off = int(36 * self.d) * (1 if forward else -1)
+            self.anim.run("page", 260, lambda t: page.place(x=int(off * (1 - t)), y=0, relwidth=1, relheight=1))
 
     def _fx_allowed(self):
         splash = getattr(self, "splash", None)
@@ -582,7 +598,7 @@ class App:
     # ------------------------------------------------------------------ licencje
     def _build_licenses(self, parent):
         wrap = tk.Frame(parent, bg=P_BG)
-        wrap.pack(fill="x", padx=22, pady=(18, 10))
+        wrap.pack(fill="x", pady=(0, 12))
         self.lic_wrap = wrap
         tk.Label(wrap, text="LICENSES", font=self.F(9, True), fg=P_DIM, bg=P_BG, anchor="w").pack(fill="x",
                                                                                                 pady=(0, 6))
@@ -726,10 +742,60 @@ class App:
                 anchor="w", padx=8, pady=(0, 6))
         return c
 
+    # ------------------------------------------------------------------- main
+    def _page_main(self, page):
+        d = self.d
+        bcv = tk.Canvas(page, height=int(150 * d), bg="#0d0d0f", highlightthickness=0, bd=0)
+        bcv.pack(fill="x", pady=(0, 14))
+        self.banner = Banner(bcv, self.root, d, enabled=self._fx_allowed)
+        self.banner_cv = bcv
+        x = int(26 * d)
+        self.b_hello = bcv.create_text(x, int(34 * d), anchor="w", text="WELCOME BACK", fill="#b9b9c2",
+                                       font=self.F(9, True), tags=("txt",))
+        self.b_name = bcv.create_text(x, int(66 * d), anchor="w", text="Driver", fill="#ffffff",
+                                      font=(PFS, 24), tags=("txt",))
+        self.b_status = bcv.create_text(x, int(104 * d), anchor="w", text="○  Waiting for iRacing", fill=P_DIM,
+                                        font=self.F(10, True), tags=("txt",))
+        self.b_session = bcv.create_text(x, int(126 * d), anchor="w", text="", fill="#9a9aa2", font=self.F(9),
+                                         tags=("txt",))
+        self._build_licenses(page)
+        head = tk.Frame(page, bg=P_BG)
+        head.pack(fill="x", pady=(2, 6))
+        tk.Label(head, text="RECENT RACES", font=self.F(9, True), fg=P_DIM, bg=P_BG).pack(side="left")
+        more = tk.Label(head, text="View all  →", font=self.F(9, True), fg=P_RED, bg=P_BG, cursor="hand2")
+        more.pack(side="right")
+        more.bind("<Button-1>", lambda _e: self.show_page("races"))
+        hover_fade(self.anim, [more], "fg", P_RED, "#ff6a5a")
+        self.main_races = tk.Frame(page, bg=P_BG)
+        self.main_races.pack(fill="both", expand=True)
+        self.main_races.columnconfigure(0, weight=1, uniform="m")
+        self.main_races.columnconfigure(1, weight=1, uniform="m")
+        self._fill_main_races()
+
+    def _fill_main_races(self):
+        for w in self.main_races.winfo_children():
+            w.destroy()
+        races = self.history.races or (demo_races() if self.cfg.get("demo") else [])
+        prev_build, self._building = self._building, "main"
+        self._cards["main"] = [c for c in self._cards.get("main", []) if c.winfo_exists()]
+        if not races:
+            c = self._card(self.main_races)
+            c.grid(row=0, column=0, columnspan=2, sticky="nsew")
+            tk.Label(c, text="No races yet", font=self.F(13, True), fg=P_FG, bg=P_CARD).pack(anchor="w", padx=16,
+                                                                                         pady=(14, 2))
+            tk.Label(c, text="Finish a race with Gridline running and it will show up here with your position, "
+                             "best lap, incidents and iRating change.", font=self.F(9), fg=P_DIM, bg=P_CARD,
+                     wraplength=int(620 * self.d), justify="left").pack(anchor="w", padx=16, pady=(0, 14))
+        for n, r in enumerate(races[:2]):
+            self._race_card(self.main_races, r).grid(row=0, column=n, sticky="nsew",
+                                                     padx=(0, 6) if n == 0 else (6, 0))
+        self._building = prev_build
+        self._main_races_n = len(self.history.races)
+
     def _build_hero(self, parent):
         d = self.d
         hero = tk.Frame(parent, bg=P_CARD, highlightbackground=P_LINE, highlightthickness=1)
-        hero.pack(fill="x", padx=22, pady=(0, 12))
+        hero.pack(fill="x", pady=(0, 12))
         self.hero = hero
         tk.Frame(hero, bg=P_RED, width=int(4 * d)).pack(side="left", fill="y")
         left = tk.Frame(hero, bg=P_CARD)
@@ -761,6 +827,7 @@ class App:
         return c
 
     def _page_overlays(self, page):
+        self._build_hero(page)
         grid = tk.Frame(page, bg=P_BG)
         grid.pack(fill="both", expand=True)
         grid.columnconfigure(0, weight=1, uniform="c")
@@ -1088,6 +1155,8 @@ class App:
             self._races_known = len(self.history.races)
             if self.page == "races" and self._races_shown != len(self.history.races):
                 self._fill_races()
+            if self.page == "main" and getattr(self, "_main_races_n", None) != len(self.history.races):
+                self._fill_main_races()
             if self.page == "telemetry":
                 self.tel_page.update_status()
         if self._ticks % 240 == 0 and not self.edit:
@@ -1103,7 +1172,29 @@ class App:
         fast_loop = active or self.obs.active()
         self.root.after(max(1, int((16 if fast_loop else 60) - spent)), self.tick)
 
+    def _update_banner(self, snap):
+        if not hasattr(self, "banner_cv"):
+            return
+        cv = self.banner_cv
+        me = snap.player if snap.connected else None
+        if me and me.name and me.name != self.cfg.get("driver_name") and snap.source != "Demo":
+            self._set("driver_name", me.name)
+        name = (me.name if me else None) or self.cfg.get("driver_name") or "Driver"
+        cv.itemconfig(self.b_name, text=name)
+        if snap.connected:
+            cv.itemconfig(self.b_status, text=f"●  CONNECTED  ·  {snap.source.upper()}", fill="#3ddc84")
+            parts = [snap.track_name or "", snap.session_type or ""]
+            if me:
+                parts.append(f"P{me.class_pos} in {me.class_name}" if me.class_name else f"P{me.class_pos}")
+                if me.ir_delta is not None:
+                    parts.append(f"iR {me.irating} ({int(round(me.ir_delta)):+d})")
+            cv.itemconfig(self.b_session, text="   ·   ".join(p for p in parts if p))
+        else:
+            cv.itemconfig(self.b_status, text="○  Waiting for iRacing", fill=P_DIM)
+            cv.itemconfig(self.b_session, text="Start iRacing and join a session - Gridline connects automatically")
+
     def _update_status(self, snap):
+        self._update_banner(snap)
         self._refresh_licenses()
         if self.iracing_error and not self.cfg.get("demo"):
             self.status.config(text="● ERROR", fg=P_RED)

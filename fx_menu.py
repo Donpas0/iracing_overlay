@@ -95,7 +95,7 @@ class Lightning:
                 self.strike()
         except Exception:
             pass
-        self.root.after(int(self.rnd.uniform(2600, 6500)), self._next)
+        self.root.after(int(self.rnd.uniform(1800, 4500)), self._next)
 
     def _free_spot(self, cv, w, h):
         """Random point on cv not covered by any child widget."""
@@ -325,3 +325,166 @@ def stagger_flash(root, anim, cards, color_from="#e10600", color_to="#2a2a30", d
             except tk.TclError:
                 pass
         root.after(80 + i * delay, go)
+
+
+# ================================================================================ banner
+
+def banner_bg(W: int, H: int, d: float) -> Image.Image:
+    """Dark racing banner: red glow from the left, diagonal speed lines, faded logo mark."""
+    base = Image.new("RGBA", (W, H), (13, 13, 15, 255))
+    glow = Image.new("RGBA", (W, H), (120, 10, 4, 0))
+    mask = Image.linear_gradient("L").rotate(90, expand=True).resize((W, H))  # left bright -> right dark
+    mask = mask.point(lambda v: int(v * 0.42))
+    glow.putalpha(mask)
+    base.alpha_composite(glow)
+    lines = Image.new("RGBA", (W, H), (0, 0, 0, 0))
+    g = ImageDraw.Draw(lines)
+    step = int(16 * d)
+    for i, x in enumerate(range(int(W * 0.45), W + H, step)):
+        a = 26 if i % 5 == 0 else 12
+        w = max(1, int((3 if i % 5 == 0 else 1) * d))
+        g.line([(x, 0), (x - H * 0.6, H)], fill=(225, 30, 20, a), width=w)
+    fade = Image.linear_gradient("L").rotate(90, expand=True).resize((W, H)).point(lambda v: 255 - v)
+    lines.putalpha(ImageChopsMultiply(lines.getchannel("A"), fade))
+    base.alpha_composite(lines)
+    m = brand.mark(int(H * 1.25))
+    m = _with_alpha(m, 0.07)
+    base.alpha_composite(m, (int(W - H * 1.05), int(-H * 0.12)))
+    ImageDraw.Draw(base).rectangle([0, H - max(2, int(2 * d)), W, H], fill=(225, 6, 0, 255))
+    return base.convert("RGB")
+
+
+def ImageChopsMultiply(a, b):
+    from PIL import ImageChops
+    return ImageChops.multiply(a, b)
+
+
+def _flash_glow(r: int) -> Image.Image:
+    im = Image.new("RGBA", (r * 2, r * 2), (0, 0, 0, 0))
+    ImageDraw.Draw(im).ellipse([r * 0.5, r * 0.5, r * 1.5, r * 1.5], fill=(255, 40, 20, 110))
+    return im.filter(ImageFilter.GaussianBlur(r * 0.3))
+
+
+class Banner:
+    """Canvas banner on the Main page with frequent lightning strikes behind the text."""
+
+    def __init__(self, cv: tk.Canvas, root, d=1.0, enabled=lambda: True):
+        self.cv, self.root, self.d, self.enabled = cv, root, d, enabled
+        self.rnd = random.Random()
+        self.bg_item = None
+        self._bg_photo = None
+        self._keep = []
+        self.size = (0, 0)
+        cv.bind("<Configure>", lambda _e: self._render_bg())
+        self.root.after(1200, self._next)
+
+    def _render_bg(self):
+        W, H = self.cv.winfo_width(), self.cv.winfo_height()
+        if W < 50 or H < 30 or (W, H) == self.size:
+            return
+        self.size = (W, H)
+        self._bg_photo = ImageTk.PhotoImage(banner_bg(W, H, self.d))
+        if self.bg_item is None:
+            self.bg_item = self.cv.create_image(0, 0, image=self._bg_photo, anchor="nw", tags=("bgimg",))
+            self.cv.tag_lower(self.bg_item)
+        else:
+            self.cv.itemconfig(self.bg_item, image=self._bg_photo)
+
+    def _next(self):
+        try:
+            if self.enabled() and self.cv.winfo_ismapped():
+                self.strike()
+        except Exception:
+            pass
+        self.root.after(int(self.rnd.uniform(1400, 3800)), self._next)
+
+    def strike(self):
+        W, H = self.size
+        if W < 100:
+            return
+        d = self.d
+        bolt = bolt_image(self.rnd.uniform(H * 0.55, H * 1.0), d, self.rnd)
+        bx = self.rnd.randint(int(W * 0.40), max(int(W * 0.40) + 1, W - bolt.size[0] - 10))
+        by = self.rnd.randint(-int(10 * d), max(-int(10 * d) + 1, H - bolt.size[1]))
+        glow = _flash_glow(int(max(bolt.size) * 0.7))
+        seq = [0.75, 0.2, 1.0, 0.85, 0.65, 0.48, 0.34, 0.22, 0.12, 0.05, 0.0]
+        bf = [ImageTk.PhotoImage(_with_alpha(bolt, k * 0.95)) for k in seq]
+        gf = [ImageTk.PhotoImage(_with_alpha(glow, k * 0.8)) for k in seq]
+        cx, cy = bx + bolt.size[0] / 2, by + bolt.size[1] / 2
+        gi = self.cv.create_image(cx, cy, image=gf[0])
+        bi = self.cv.create_image(bx, by, image=bf[0], anchor="nw")
+        for it in (bi, gi):            # above the background, below the text
+            self.cv.tag_raise(it, "bgimg")
+        keep = (bf, gf)
+        self._keep.append(keep)
+
+        def step(i=0):
+            try:
+                if i >= len(seq):
+                    self.cv.delete(bi)
+                    self.cv.delete(gi)
+                    self._keep.remove(keep)
+                    return
+                self.cv.itemconfig(bi, image=bf[i])
+                self.cv.itemconfig(gi, image=gf[i])
+            except (tk.TclError, ValueError):
+                return
+            self.root.after(self.rnd.randint(40, 70), lambda: step(i + 1))
+        step()
+
+
+# ======================================================================== page transition
+
+_edge_cache = {}
+
+
+def _edge_glow(h: int, d: float, mirror=False) -> Image.Image:
+    key = (h, d, mirror)
+    if key in _edge_cache:
+        return _edge_cache[key]
+    _edge_cache[key] = img = _edge_glow_make(h, d, mirror)
+    return img
+
+
+def _edge_glow_make(h: int, d: float, mirror=False) -> Image.Image:
+    ew = int(56 * d)
+    im = Image.new("RGBA", (ew, h), (0, 0, 0, 0))
+    px = im.load()
+    for x in range(ew):
+        a = int(210 * (1 - x / ew) ** 2.2)
+        for y in range(0, h, 1):
+            px[x, y] = (230, 20, 10, a)
+    dr = ImageDraw.Draw(im)
+    dr.rectangle([0, 0, max(1, int(2 * d)), h], fill=(255, 120, 100, 255))
+    return im.transpose(Image.FLIP_LEFT_RIGHT) if mirror else im
+
+
+def wipe_transition(holder: tk.Misc, shot: Image.Image, anim, d=1.0, forward=True, ms=520, bg=(17, 17, 19)):
+    """Old page screenshot is wiped away by a glowing red edge (and darkens), revealing the new page."""
+    w, h = shot.size
+    solid = Image.new("RGB", shot.size, bg)
+    photos = [ImageTk.PhotoImage(Image.blend(shot, solid, k)) for k in (0.0, 0.25, 0.5, 0.72)]
+    edge = _edge_glow(h, d, mirror=not forward)
+    ew = edge.size[0]
+    ephoto = ImageTk.PhotoImage(edge)
+    ov = tk.Canvas(holder, width=w, height=h, highlightthickness=0, bd=0, bg="#%02x%02x%02x" % bg)
+    ov._keep = (photos, ephoto)
+    img = ov.create_image(0, 0, anchor="nw", image=photos[0])
+    eitem = ov.create_image(0, 0, anchor="nw", image=ephoto)
+    ov.place(x=0, y=0, width=w, height=h)
+    tk.Misc.tkraise(ov)
+
+    def step(t):
+        cut = int(w * t)
+        rest = max(1, w - cut)
+        if forward:
+            ov.place(x=cut, y=0, width=rest, height=h)
+            ov.coords(img, -cut, 0)
+            ov.coords(eitem, 0, 0)
+        else:
+            ov.place(x=0, y=0, width=rest, height=h)
+            ov.coords(img, 0, 0)
+            ov.coords(eitem, rest - ew, 0)
+        ov.itemconfig(img, image=photos[min(3, int(t * 4))])
+
+    anim.run(("wipe", id(holder)), ms, step, ease=ease_in_out, done=ov.destroy)
