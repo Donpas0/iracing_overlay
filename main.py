@@ -279,11 +279,19 @@ class App:
         threading.Thread(target=self._worker, daemon=True).start()
         self.root.after(60, lambda: self.anim.run("win-fade", 320,
                                                   lambda k: self.root.attributes("-alpha", k)))
+        self.splash = None
         if self.cfg.get("intro_animation", True):
-            self.splash = Splash(self.root, self.anim, self.d, VERSION)
-        self.lightning = Lightning(
-            self.root, lambda: [self.side, self.content, self.holder, self.pages.get(self.page)], self.d,
-            intensity=0.55, enabled=self._fx_allowed)
+            try:
+                self.splash = Splash(self.root, self.anim, self.d, VERSION)
+            except Exception as e:  # never let eye-candy stop the app
+                overlays.log_error("intro", e)
+                self.splash = None
+        try:
+            self.lightning = Lightning(
+                self.root, lambda: [self.side, self.content, self.holder, self.pages.get(self.page)], self.d,
+                intensity=0.55, enabled=self._fx_allowed)
+        except Exception as e:
+            overlays.log_error("lightning", e)
         if self.cfg.get("autostart_layouts"):
             self.set_running(True)
         self.tick()

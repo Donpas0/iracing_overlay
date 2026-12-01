@@ -93,7 +93,7 @@ class Lightning:
         try:
             if self.enabled():
                 self.strike()
-        except tk.TclError:
+        except Exception:
             pass
         self.root.after(int(self.rnd.uniform(2600, 6500)), self._next)
 
@@ -196,7 +196,7 @@ class Splash:
         self.root, self.anim, self.d, self.on_done = root, anim, d, on_done
         self.cv = tk.Canvas(root, bg=self.BG, highlightthickness=0, bd=0)
         self.cv.place(x=0, y=0, relwidth=1, relheight=1)
-        self.cv.lift()
+        tk.Misc.tkraise(self.cv)  # Canvas.lift() is tag_raise() - raise the widget itself
         self.cv.bind("<Button-1>", lambda _e: self.finish())
         self.done = False
         self.jobs = []
